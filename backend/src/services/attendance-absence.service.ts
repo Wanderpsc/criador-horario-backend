@@ -10,6 +10,7 @@ import Subject from '../models/Subject';
 import Class from '../models/Class';
 import SchoolDay from '../models/SchoolDay';
 import { loadLeavesForWindow, leaveOnDate, LeaveInfo } from './attendance-leave.service';
+import { effectiveDaySchedule } from '../utils/workSchedule';
 
 const DAYS_EN = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
 const DAYS_PT: Record<string, string> = {
@@ -218,31 +219,33 @@ async function closeEmployeeAbsences(
     for (let offset = 0; offset <= RETRO_DAYS; offset++) {
       const { date, dayKey, currentMinutes } = dateContextAt(offset, now);
       if (schoolClosed?.get(date) === 'holiday') continue; // feriado: sem falta
-      if (!schedule.workDays?.includes(dayKey)) continue;
+      // Horários por dia da semana: usa a escala efetiva do dia em questão
+      const daySchedule = effectiveDaySchedule(schedule, dayKey);
+      if (!daySchedule.workDays?.includes(dayKey)) continue;
 
-      const lastExit = schedule.shiftType === 'split3'
-        ? schedule.shift3ExitTime
-        : schedule.shiftType === 'split2'
-          ? schedule.shift2ExitTime
-          : schedule.exitTime;
-      if (!schedule.entryTime || !lastExit || currentMinutes <= timeToMinutes(lastExit) + tolerance) continue;
+      const lastExit = daySchedule.shiftType === 'split3'
+        ? daySchedule.shift3ExitTime
+        : daySchedule.shiftType === 'split2'
+          ? daySchedule.shift2ExitTime
+          : daySchedule.exitTime;
+      if (!daySchedule.entryTime || !lastExit || currentMinutes <= timeToMinutes(lastExit) + tolerance) continue;
 
       const expectedMinutes = [
-        [schedule.entryTime, schedule.exitTime],
-        [schedule.shift2EntryTime, schedule.shift2ExitTime],
-        [schedule.shift3EntryTime, schedule.shift3ExitTime],
+        [daySchedule.entryTime, daySchedule.exitTime],
+        [daySchedule.shift2EntryTime, daySchedule.shift2ExitTime],
+        [daySchedule.shift3EntryTime, daySchedule.shift3ExitTime],
       ].reduce((total, [entry, exit], index) => {
-        if (index === 1 && !['split2', 'split3'].includes(schedule.shiftType)) return total;
-        if (index === 2 && schedule.shiftType !== 'split3') return total;
+        if (index === 1 && !['split2', 'split3'].includes(daySchedule.shiftType)) return total;
+        if (index === 2 && daySchedule.shiftType !== 'split3') return total;
         return entry && exit ? total + Math.max(0, timeToMinutes(exit) - timeToMinutes(entry)) : total;
       }, 0);
 
-      const created_ = await upsertEmployeeAbsence(employee, schedule, {
+      const created_ = await upsertEmployeeAbsence(employee, daySchedule, {
         date,
         dayKey,
         shift: 'integral',
-        expectedEntryTime: schedule.entryTime,
-        expectedExitTime: schedule.exitTime,
+        expectedEntryTime: daySchedule.entryTime,
+        expectedExitTime: daySchedule.exitTime,
         expectedMinutes,
       }, leaveOnDate(employeeLeaves, date));
       if (created_) created++;

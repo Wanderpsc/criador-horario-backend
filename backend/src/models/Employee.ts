@@ -70,6 +70,14 @@ export interface IEmployee extends Document {
     rotatingRestDays?: number;   // dias de folga após: 1 | 2 | 3
     rotatingCycleStart?: string; // YYYY-MM-DD — data de início do 1º ciclo
     rotatingEntryTime?: string;  // HH:mm — horário de entrada em cada ciclo
+    // --- Horários diferentes por dia da semana ---
+    useDailySchedules?: boolean; // true = usar dailySchedules em vez do horário único
+    dailySchedules?: {
+      [day: string]: {           // monday..sunday
+        off?: boolean;           // folga neste dia
+        shifts?: { entry: string; exit: string }[]; // até 3 turnos no dia
+      };
+    };
   };
   // Outros
   observacoes?: string;
@@ -140,6 +148,8 @@ const employeeSchema = new Schema<IEmployee>(
       rotatingRestDays:    { type: Number },
       rotatingCycleStart:  { type: String },
       rotatingEntryTime:   { type: String, default: '' },
+      useDailySchedules:   { type: Boolean, default: false },
+      dailySchedules:      { type: Schema.Types.Mixed },
     },
     observacoes: { type: String },
     isActive: { type: Boolean, default: true },

@@ -9,6 +9,7 @@ import EmployeeAttendance from '../models/EmployeeAttendance';
 import Employee from '../models/Employee';
 import SchoolDay from '../models/SchoolDay';
 import { auth, AuthRequest, stripTenantKeys } from '../middleware/auth';
+import { DAY_KEYS, sanitizeDailySchedules, effectiveDaySchedule } from '../utils/workSchedule';
 
 const router = express.Router();
 const isValidId = (id: string) => mongoose.isValidObjectId(id);
@@ -495,6 +496,10 @@ router.get('/init-day', auth, async (req: AuthRequest, res) => {
     const rows = employees.map(emp => {
       const ws = (emp as any).workSchedule;
       const shiftMode = ws?.shiftMode || 'fixed';
+      // Escala efetiva do dia (considera horários por dia da semana)
+      const effWs = effectiveDaySchedule(ws, dayKey);
+      const fixedWorkDays = effWs?.workDays || ['monday','tuesday','wednesday','thursday','friday'];
+      const hasWorkTodayFixed = fixedWorkDays.includes(dayKey);
       const existing = recordMap.get(emp._id.toString());
       if (existing) {
         const hasPunch = Boolean(
@@ -504,7 +509,7 @@ router.get('/init-day', auth, async (req: AuthRequest, res) => {
           || existing.plantaoStart || existing.plantaoEnd
           || existing.punches?.length
         );
-        if (shiftMode === 'fixed' && existing.status === 'holiday' && !schoolDay && !hasPunch) {
+        if (shiftMode === 'fixed' && existing.status === 'holiday' && !schoolDay && hasWorkTodayFixed && !hasPunch) {
           existing.status = 'absent';
           incorrectlyMarkedHolidayIds.push(existing._id);
         }
@@ -550,10 +555,11 @@ router.get('/init-day', auth, async (req: AuthRequest, res) => {
       }
 
       // ── Escala Fixa ───────────────────────────────────────────────────────
-      const workDays = ws?.workDays || ['monday','tuesday','wednesday','thursday','friday'];
-      const hasWorkToday = workDays.includes(dayKey);
-      const expectedEntryTime = hasWorkToday && ws?.entryTime ? ws.entryTime : '';
-      const expectedExitTime  = hasWorkToday && ws?.exitTime  ? ws.exitTime  : '';
+      // (usa a escala efetiva do dia — horários por dia da semana, se houver)
+      const workDays = fixedWorkDays;
+      const hasWorkToday = hasWorkTodayFixed;
+      const expectedEntryTime = hasWorkToday && effWs?.entryTime ? effWs.entryTime : '';
+      const expectedExitTime  = hasWorkToday && effWs?.exitTime  ? effWs.exitTime  : '';
 
       return {
         employeeId: emp._id.toString(),
@@ -561,7 +567,8 @@ router.get('/init-day', auth, async (req: AuthRequest, res) => {
         cargo: emp.cargo,
         setor: emp.setor,
         date,
-        status: 'absent',
+        // Folga (dia não trabalhado da escala) e feriado/recesso não contam como falta
+        status: (!hasWorkToday || schoolDay) ? 'holiday' : 'absent',
         shift: emp.jornadaTrabalho?.toLowerCase().includes('manhã') ? 'manha' :
                emp.jornadaTrabalho?.toLowerCase().includes('tarde') ? 'tarde' :
                emp.jornadaTrabalho?.toLowerCase().includes('noturno') ? 'noturno' : 'integral',
@@ -570,11 +577,13 @@ router.get('/init-day', auth, async (req: AuthRequest, res) => {
         expectedExitTime,
         toleranceMinutes: ws?.toleranceMinutes ?? 10,
         workDays,
-        shiftType: (ws as any)?.shiftType || 'single',
-        expectedEntryTime2: hasWorkToday && (ws as any)?.shift2EntryTime ? (ws as any).shift2EntryTime : '',
-        expectedExitTime2:  hasWorkToday && (ws as any)?.shift2ExitTime  ? (ws as any).shift2ExitTime  : '',
-        expectedEntryTime3: hasWorkToday && (ws as any)?.shift3EntryTime ? (ws as any).shift3EntryTime : '',
-        expectedExitTime3:  hasWorkToday && (ws as any)?.shift3ExitTime  ? (ws as any).shift3ExitTime  : '',
+        useDailySchedules: Boolean(ws?.useDailySchedules),
+        dailySchedules: ws?.dailySchedules || null,
+        shiftType: (effWs as any)?.shiftType || 'single',
+        expectedEntryTime2: hasWorkToday && (effWs as any)?.shift2EntryTime ? (effWs as any).shift2EntryTime : '',
+        expectedExitTime2:  hasWorkToday && (effWs as any)?.shift2ExitTime  ? (effWs as any).shift2ExitTime  : '',
+        expectedEntryTime3: hasWorkToday && (effWs as any)?.shift3EntryTime ? (effWs as any).shift3EntryTime : '',
+        expectedExitTime3:  hasWorkToday && (effWs as any)?.shift3ExitTime  ? (effWs as any).shift3ExitTime  : '',
         entryTime: '',
         exitTime: '',
         entryTime2: '',
@@ -637,7 +646,18 @@ router.put('/update-schedule/:employeeId', auth, async (req: AuthRequest, res) =
     const schoolId = req.user!.schoolId || req.user!.id;
     const { entryTime, exitTime, workDays, toleranceMinutes, shiftType,
              shift2EntryTime, shift2ExitTime, shift3EntryTime, shift3ExitTime,
-             shiftMode, rotatingWorkHours, rotatingRestDays, rotatingCycleStart, rotatingEntryTime } = req.body;
+             shiftMode, rotatingWorkHours, rotatingRestDays, rotatingCycleStart, rotatingEntryTime,
+             useDailySchedules, dailySchedules } = req.body;
+
+    // Horários diferentes por dia da semana
+    const sanitizedDaily = sanitizeDailySchedules(dailySchedules);
+    const dailyEnabled = Boolean(useDailySchedules) && !!sanitizedDaily;
+    const dailyWorkDays = dailyEnabled
+      ? DAY_KEYS.filter(d => {
+          const cfg = sanitizedDaily![d];
+          return cfg && !cfg.off && (cfg.shifts || []).length > 0;
+        })
+      : null;
 
     const emp = await Employee.findOneAndUpdate(
       { _id: req.params.employeeId, schoolId },
@@ -645,7 +665,8 @@ router.put('/update-schedule/:employeeId', auth, async (req: AuthRequest, res) =
         'workSchedule.shiftMode': shiftMode || 'fixed',
         'workSchedule.entryTime': entryTime || '',
         'workSchedule.exitTime': exitTime || '',
-        'workSchedule.workDays': Array.isArray(workDays) ? workDays : ['monday','tuesday','wednesday','thursday','friday'],
+        'workSchedule.workDays': dailyWorkDays
+          ?? (Array.isArray(workDays) ? workDays : ['monday','tuesday','wednesday','thursday','friday']),
         'workSchedule.toleranceMinutes': toleranceMinutes != null ? Number(toleranceMinutes) : 10,
         'workSchedule.shiftType': shiftType || 'single',
         'workSchedule.shift2EntryTime': shift2EntryTime || '',
@@ -656,6 +677,8 @@ router.put('/update-schedule/:employeeId', auth, async (req: AuthRequest, res) =
         'workSchedule.rotatingRestDays': rotatingRestDays ? Number(rotatingRestDays) : undefined,
         'workSchedule.rotatingCycleStart': rotatingCycleStart || '',
         'workSchedule.rotatingEntryTime': rotatingEntryTime || '',
+        'workSchedule.useDailySchedules': dailyEnabled,
+        'workSchedule.dailySchedules': dailyEnabled ? sanitizedDaily : undefined,
       }},
       { new: true }
     );

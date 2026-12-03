@@ -22,6 +22,7 @@ import { auth, AuthRequest, schoolAdminOnly } from '../middleware/auth';
 import { sendPontoNotificationEmail } from '../services/email.service';
 import { getAttendanceLocation, validateAttendanceLocation } from '../services/attendance-location.service';
 import { getLeaveForDate } from '../services/attendance-leave.service';
+import { effectiveDaySchedule } from '../utils/workSchedule';
 import {
   compareEnrollmentToken,
   createDeviceSecret,
@@ -293,7 +294,8 @@ function minutesBetween(entry?: string, exit?: string): number {
       const today = todayISO();
       const dayKey = todayDayKey();
       const now = nowHHmm();
-      const workSchedule = employee.workSchedule || {};
+      // Converte horários por dia da semana (se configurados) para o dia de hoje
+      const workSchedule = effectiveDaySchedule(employee.workSchedule || {}, dayKey);
       const shiftType = workSchedule.shiftType || 'single';
       const isRotating = workSchedule.shiftMode === 'rotating';
       const isExtraDay = await isEmployeeExtraDay(link.schoolId, workSchedule, today, dayKey);
@@ -832,7 +834,7 @@ router.get('/public/:token', async (req, res) => {
       .select('jornadaTrabalho cargaHorariaSemanal setor cargo workSchedule email')
       .lean();
 
-    const ws = (employee as any)?.workSchedule;
+    const ws = effectiveDaySchedule((employee as any)?.workSchedule, dayKey);
     const attendanceFilter: any = {
       schoolId: link.schoolId,
       employeeId: link.personId,

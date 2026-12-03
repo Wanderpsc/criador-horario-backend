@@ -214,6 +214,9 @@ export default function EmployeeAttendancePage() {
     rotatingRestDays: 1,
     rotatingCycleStart: '',
     rotatingEntryTime: '07:00',
+    // horários diferentes por dia da semana
+    useDailySchedules: false,
+    dailySchedules: {} as Record<string, { off?: boolean; shifts: { entry: string; exit: string }[] }>,
   });
   const [savingSchedule, setSavingSchedule] = useState(false);
 
@@ -1365,6 +1368,8 @@ ${sections}
                                             rotatingRestDays: row.rotatingRestDays ?? 1,
                                             rotatingCycleStart: '',
                                             rotatingEntryTime: row.rotatingEntryTime || '07:00',
+                                            useDailySchedules: Boolean((row as any).useDailySchedules),
+                                            dailySchedules: ((row as any).dailySchedules || {}) as Record<string, { off?: boolean; shifts: { entry: string; exit: string }[] }>,
                                           });
                                         }}
                                         className="text-xs text-blue-600 hover:text-blue-800 border border-blue-300 rounded-lg px-3 py-1 hover:bg-blue-50 transition"
@@ -1463,6 +1468,71 @@ ${sections}
 
                                       {/* ── FORMULÁRIO FIXO ── */}
                                       {scheduleForm.shiftMode === 'fixed' && (<>
+                                      {/* Horários diferentes por dia da semana */}
+                                      <label className="flex items-center gap-2 text-xs font-semibold text-blue-700 cursor-pointer">
+                                        <input type="checkbox" checked={scheduleForm.useDailySchedules}
+                                          onChange={e => setScheduleForm(s => ({ ...s, useDailySchedules: e.target.checked }))}
+                                          className="accent-blue-600" />
+                                        📆 Horários diferentes por dia da semana (até 3 turnos por dia, com folgas)
+                                      </label>
+
+                                      {scheduleForm.useDailySchedules && (
+                                        <div className="space-y-2 bg-blue-50 border border-blue-200 rounded-lg p-3">
+                                          <p className="text-xs text-blue-600">
+                                            Marque os dias trabalhados e preencha os turnos de cada dia.
+                                            Deixe o 2º/3º turno em branco quando não houver. Dias desmarcados são folga
+                                            e não geram falta nem exigem registro de ponto.
+                                          </p>
+                                          {([['monday','Segunda'],['tuesday','Terça'],['wednesday','Quarta'],['thursday','Quinta'],['friday','Sexta'],['saturday','Sábado'],['sunday','Domingo']] as const).map(([dKey, dLabel]) => {
+                                            const cfg = scheduleForm.dailySchedules[dKey] || { off: true, shifts: [] };
+                                            const works = !cfg.off;
+                                            const shiftAt = (i: number) => cfg.shifts?.[i] || { entry: '', exit: '' };
+                                            const setShift = (i: number, field: 'entry' | 'exit', value: string) => {
+                                              setScheduleForm(s => {
+                                                const prev = s.dailySchedules[dKey] || { off: false, shifts: [] };
+                                                const shifts = [0, 1, 2].map(j => prev.shifts?.[j] || { entry: '', exit: '' });
+                                                shifts[i] = { ...shifts[i], [field]: value };
+                                                return { ...s, dailySchedules: { ...s.dailySchedules, [dKey]: { ...prev, off: false, shifts } } };
+                                              });
+                                            };
+                                            return (
+                                              <div key={dKey} className={`rounded-lg border p-2 ${works ? 'bg-white border-blue-200' : 'bg-gray-100 border-gray-200'}`}>
+                                                <div className="flex flex-wrap items-center gap-2">
+                                                  <label className="flex w-24 items-center gap-1.5 text-xs font-bold cursor-pointer">
+                                                    <input type="checkbox" checked={works}
+                                                      onChange={e => setScheduleForm(s => {
+                                                        const prev = s.dailySchedules[dKey] || { off: true, shifts: [] };
+                                                        return { ...s, dailySchedules: { ...s.dailySchedules, [dKey]: { ...prev, off: !e.target.checked } } };
+                                                      })}
+                                                      className="accent-blue-600" />
+                                                    {dLabel}
+                                                  </label>
+                                                  {works ? [0, 1, 2].map(i => (
+                                                    <div key={i} className="flex items-center gap-1">
+                                                      <span className="text-[10px] text-blue-500 font-semibold">{i + 1}º</span>
+                                                      <input type="time" value={shiftAt(i).entry}
+                                                        onChange={e => setShift(i, 'entry', e.target.value)}
+                                                        className="input input-sm w-24 border-blue-200 focus:ring-blue-400" />
+                                                      <span className="text-gray-400 text-xs">–</span>
+                                                      <input type="time" value={shiftAt(i).exit}
+                                                        onChange={e => setShift(i, 'exit', e.target.value)}
+                                                        className="input input-sm w-24 border-blue-200 focus:ring-blue-400" />
+                                                    </div>
+                                                  )) : <span className="text-xs text-gray-400">Folga</span>}
+                                                </div>
+                                              </div>
+                                            );
+                                          })}
+                                          <div>
+                                            <label className="text-xs font-semibold text-blue-700 block mb-1">Tolerância de atraso (min)</label>
+                                            <input type="number" min="0" max="60" value={scheduleForm.toleranceMinutes}
+                                              onChange={e => setScheduleForm(s => ({ ...s, toleranceMinutes: Number(e.target.value) }))}
+                                              className="input input-sm w-28 border-blue-300 focus:ring-blue-400" />
+                                          </div>
+                                        </div>
+                                      )}
+
+                                      {!scheduleForm.useDailySchedules && (<>
                                       {/* Tipo de turno */}
                                       <div>
                                         <label className="text-xs font-semibold text-blue-700 block mb-1">Tipo de Plantão</label>
@@ -1573,6 +1643,7 @@ ${sections}
                                           ))}
                                         </div>
                                       </div>
+                                      </>)}
                                       <p className="text-xs text-blue-500">⚡ "Salvar na Ficha" persiste o horário fixo do funcionário para todos os dias futuros.</p>
                                       </>)}
                                     </div>
