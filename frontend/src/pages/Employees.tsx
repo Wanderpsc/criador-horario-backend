@@ -62,6 +62,9 @@ interface Employee {
     exitTime: string;
     workDays: string[];
     toleranceMinutes: number;
+    shiftMode?: 'fixed' | 'rotating';
+    shiftType?: 'single' | 'split2' | 'split3';
+    useDailySchedules?: boolean;
   };
   isActive: boolean;
 }
@@ -1019,6 +1022,13 @@ export default function Employees() {
               </button>
             </div>
             <div className="p-5 space-y-4">
+              {(scheduleModalEmp.workSchedule?.shiftMode === 'rotating' || scheduleModalEmp.workSchedule?.useDailySchedules) && (
+                <div className="bg-amber-50 border border-amber-300 text-amber-800 text-xs rounded-lg p-3 leading-relaxed">
+                  ⚠️ Este funcionário usa <strong>{scheduleModalEmp.workSchedule?.shiftMode === 'rotating' ? 'escala rotativa (plantão 24h/36h/72h)' : 'horários diferentes por dia da semana'}</strong>.
+                  Essa configuração detalhada continua valendo e é editada em <strong>Ponto Eletrônico → ✏️ Editar Escala Fixa</strong>.
+                  Os campos abaixo não substituem a configuração detalhada.
+                </div>
+              )}
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-medium text-gray-600 mb-1">Hora de Entrada</label>

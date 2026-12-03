@@ -78,6 +78,14 @@ router.put('/:id', auth, async (req: AuthRequest, res) => {
         delete updateData[field];
       }
     }
+    // workSchedule chega como objeto: mescla campo a campo (dot-notation) para
+    // não substituir o subdocumento inteiro e apagar escala rotativa/horários por dia
+    if (updateData.workSchedule && typeof updateData.workSchedule === 'object' && !Array.isArray(updateData.workSchedule)) {
+      for (const [key, value] of Object.entries(updateData.workSchedule)) {
+        if (value !== undefined) updateData[`workSchedule.${key}`] = value;
+      }
+      delete updateData.workSchedule;
+    }
     const employee = await Employee.findOneAndUpdate(
       { _id: req.params.id, schoolId },
       { $set: updateData },

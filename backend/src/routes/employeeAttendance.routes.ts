@@ -491,7 +491,7 @@ router.get('/init-day', auth, async (req: AuthRequest, res) => {
     const dayKey = dayNames[dateObj.getDay()];
 
     const recordMap = new Map(existingRecords.map(r => [r.employeeId, r]));
-    const incorrectlyMarkedHolidayIds: mongoose.Types.ObjectId[] = [];
+    const scheduleRefreshOps: any[] = [];
 
     const rows = employees.map(emp => {
       const ws = (emp as any).workSchedule;
@@ -500,6 +500,69 @@ router.get('/init-day', auth, async (req: AuthRequest, res) => {
       const effWs = effectiveDaySchedule(ws, dayKey);
       const fixedWorkDays = effWs?.workDays || ['monday','tuesday','wednesday','thursday','friday'];
       const hasWorkTodayFixed = fixedWorkDays.includes(dayKey);
+      const isRotating = Boolean(shiftMode === 'rotating' && ws?.rotatingWorkHours && ws?.rotatingCycleStart);
+
+      // ── Snapshot do horário vigente da ficha para a data pedida ────────────
+      // (usado nas linhas novas e para sincronizar registros sem ponto batido)
+      let sched: any;
+      let autoStatus: string;
+      if (isRotating) {
+        // Escala Rotativa (24×1, 36×1, 72×1)
+        const cycleHours: number = ws.rotatingWorkHours;       // 24 | 36 | 72
+        const restDays: number   = ws.rotatingRestDays ?? 1;   // 1 | 2 | 3
+        const cycleTotalHours    = cycleHours + restDays * 24; // total do ciclo em horas
+        const cycleStart         = new Date(ws.rotatingCycleStart + 'T' + (ws.rotatingEntryTime || '07:00') + ':00');
+        const targetMs           = new Date(date as string + 'T12:00:00').getTime();
+        const diffHours          = (targetMs - cycleStart.getTime()) / 3_600_000;
+        const posInCycle         = ((diffHours % cycleTotalHours) + cycleTotalHours) % cycleTotalHours;
+        const isWorkDay          = posInCycle < cycleHours;
+        autoStatus = isWorkDay ? 'absent' : 'holiday';
+        sched = {
+          shift: 'plantao',
+          shiftMode: 'rotating',
+          rotatingWorkHours: cycleHours,
+          rotatingRestDays: restDays,
+          rotatingCycleStart: ws.rotatingCycleStart || '',
+          rotatingEntryTime: ws.rotatingEntryTime || '',
+          isRotatingWorkDay: isWorkDay,
+          expectedEntryTime: isWorkDay ? (ws.rotatingEntryTime || '') : '',
+          expectedExitTime: '',  // saída é no dia seguinte — não cabível em HH:mm simples
+          toleranceMinutes: ws.toleranceMinutes ?? 10,
+          workDays: [],
+          shiftType: 'single',
+          useDailySchedules: false,
+          dailySchedules: null,
+          expectedEntryTime2: '', expectedExitTime2: '',
+          expectedEntryTime3: '', expectedExitTime3: '',
+        };
+      } else {
+        // Escala Fixa (usa a escala efetiva do dia — horários por dia, se houver)
+        const hasWorkToday = hasWorkTodayFixed;
+        // Folga (dia não trabalhado da escala) e feriado/recesso não contam como falta
+        autoStatus = (!hasWorkToday || schoolDay) ? 'holiday' : 'absent';
+        sched = {
+          shift: emp.jornadaTrabalho?.toLowerCase().includes('manhã') ? 'manha' :
+                 emp.jornadaTrabalho?.toLowerCase().includes('tarde') ? 'tarde' :
+                 emp.jornadaTrabalho?.toLowerCase().includes('noturno') ? 'noturno' : 'integral',
+          shiftMode: 'fixed',
+          expectedEntryTime: hasWorkToday && effWs?.entryTime ? effWs.entryTime : '',
+          expectedExitTime:  hasWorkToday && effWs?.exitTime  ? effWs.exitTime  : '',
+          toleranceMinutes: ws?.toleranceMinutes ?? 10,
+          workDays: fixedWorkDays,
+          useDailySchedules: Boolean(ws?.useDailySchedules),
+          dailySchedules: ws?.dailySchedules || null,
+          rotatingWorkHours: ws?.rotatingWorkHours,
+          rotatingRestDays: ws?.rotatingRestDays,
+          rotatingCycleStart: ws?.rotatingCycleStart || '',
+          rotatingEntryTime: ws?.rotatingEntryTime || '',
+          shiftType: (effWs as any)?.shiftType || 'single',
+          expectedEntryTime2: hasWorkToday && (effWs as any)?.shift2EntryTime ? (effWs as any).shift2EntryTime : '',
+          expectedExitTime2:  hasWorkToday && (effWs as any)?.shift2ExitTime  ? (effWs as any).shift2ExitTime  : '',
+          expectedEntryTime3: hasWorkToday && (effWs as any)?.shift3EntryTime ? (effWs as any).shift3EntryTime : '',
+          expectedExitTime3:  hasWorkToday && (effWs as any)?.shift3ExitTime  ? (effWs as any).shift3ExitTime  : '',
+        };
+      }
+
       const existing = recordMap.get(emp._id.toString());
       if (existing) {
         const hasPunch = Boolean(
@@ -509,57 +572,61 @@ router.get('/init-day', auth, async (req: AuthRequest, res) => {
           || existing.plantaoStart || existing.plantaoEnd
           || existing.punches?.length
         );
-        if (shiftMode === 'fixed' && existing.status === 'holiday' && !schoolDay && hasWorkTodayFixed && !hasPunch) {
-          existing.status = 'absent';
-          incorrectlyMarkedHolidayIds.push(existing._id);
+        const row: any = existing.toObject();
+
+        if (!hasPunch) {
+          // Sem ponto batido: sincroniza o registro do dia com o horário vigente
+          // da ficha, para edições de escala aparecerem (e persistirem) ao recarregar
+          const persistable: any = {
+            shift: sched.shift,
+            shiftType: sched.shiftType,
+            expectedEntryTime: sched.expectedEntryTime,
+            expectedExitTime: sched.expectedExitTime,
+            expectedEntryTime2: sched.expectedEntryTime2,
+            expectedExitTime2: sched.expectedExitTime2,
+            expectedEntryTime3: sched.expectedEntryTime3,
+            expectedExitTime3: sched.expectedExitTime3,
+          };
+          // Falta/folga automática acompanha a escala vigente; não mexe em status
+          // lançados manualmente (presente, atestado, férias, justificado etc.)
+          const newStatus = (row.status === 'absent' || row.status === 'holiday') ? autoStatus : row.status;
+          const changed = newStatus !== row.status
+            || Object.keys(persistable).some(k => String(persistable[k] ?? '') !== String(row[k] ?? ''));
+          if (changed) {
+            Object.assign(row, persistable, { status: newStatus });
+            const derived = calcDerived(row);
+            if (isRotating) {
+              derived.expectedMinutes = sched.isRotatingWorkDay ? sched.rotatingWorkHours * 60 : 0;
+              if (['present', 'remote'].includes(newStatus)) derived.workedMinutes = derived.expectedMinutes;
+              const isExcused = ['medical_leave', 'vacation', 'justified', 'holiday'].includes(newStatus);
+              derived.deficitMinutes = isExcused ? 0 : Math.max(0, derived.expectedMinutes - derived.workedMinutes);
+            }
+            Object.assign(row, derived);
+            scheduleRefreshOps.push({
+              updateOne: {
+                filter: { _id: existing._id, schoolId },
+                update: { $set: { ...persistable, status: newStatus, ...derived } },
+              },
+            });
+          }
         }
-        return existing;
-      }
 
-      // ── Escala Rotativa (24×1, 36×1, 72×1) ──────────────────────────────
-      if (shiftMode === 'rotating' && ws?.rotatingWorkHours && ws?.rotatingCycleStart) {
-        const cycleHours: number = ws.rotatingWorkHours;       // 24 | 36 | 72
-        const restDays: number   = ws.rotatingRestDays ?? 1;   // 1 | 2 | 3
-        const cycleTotalHours    = cycleHours + restDays * 24; // total do ciclo em horas
-        const cycleStart         = new Date(ws.rotatingCycleStart + 'T' + (ws.rotatingEntryTime || '07:00') + ':00');
-        const targetMs           = new Date(date as string + 'T12:00:00').getTime();
-        const diffMs             = targetMs - cycleStart.getTime();
-        const diffHours          = diffMs / 3_600_000;
-        const posInCycle         = ((diffHours % cycleTotalHours) + cycleTotalHours) % cycleTotalHours;
-        const isWorkDay          = posInCycle < cycleHours;
-
+        // A configuração da escala sempre vem da ficha (não fica gravada no ponto),
+        // para o formulário de edição e as duas telas ficarem em sincronia
         return {
-          employeeId: emp._id.toString(),
-          employeeName: emp.name,
-          cargo: emp.cargo,
-          setor: emp.setor,
-          date,
-          status: isWorkDay ? 'absent' : 'holiday',
-          shift: 'plantao',
-          shiftMode: 'rotating',
-          rotatingWorkHours: cycleHours,
-          rotatingRestDays: restDays,
-          rotatingEntryTime: ws.rotatingEntryTime || '',
-          isRotatingWorkDay: isWorkDay,
-          expectedEntryTime: isWorkDay ? (ws.rotatingEntryTime || '') : '',
-          expectedExitTime: '',  // saída é no dia seguinte — não cabível em HH:mm simples
-          toleranceMinutes: ws.toleranceMinutes ?? 10,
-          workDays: [],
-          shiftType: 'single',
-          expectedEntryTime2: '', expectedExitTime2: '',
-          expectedEntryTime3: '', expectedExitTime3: '',
-          entryTime: '', exitTime: '',
-          entryTime2: '', exitTime2: '',
-          entryTime3: '', exitTime3: '',
+          ...row,
+          shiftMode: sched.shiftMode,
+          workDays: sched.workDays,
+          toleranceMinutes: sched.toleranceMinutes,
+          useDailySchedules: sched.useDailySchedules,
+          dailySchedules: sched.dailySchedules,
+          rotatingWorkHours: sched.rotatingWorkHours,
+          rotatingRestDays: sched.rotatingRestDays,
+          rotatingCycleStart: sched.rotatingCycleStart,
+          rotatingEntryTime: sched.rotatingEntryTime,
+          isRotatingWorkDay: sched.isRotatingWorkDay,
         };
       }
-
-      // ── Escala Fixa ───────────────────────────────────────────────────────
-      // (usa a escala efetiva do dia — horários por dia da semana, se houver)
-      const workDays = fixedWorkDays;
-      const hasWorkToday = hasWorkTodayFixed;
-      const expectedEntryTime = hasWorkToday && effWs?.entryTime ? effWs.entryTime : '';
-      const expectedExitTime  = hasWorkToday && effWs?.exitTime  ? effWs.exitTime  : '';
 
       return {
         employeeId: emp._id.toString(),
@@ -567,37 +634,16 @@ router.get('/init-day', auth, async (req: AuthRequest, res) => {
         cargo: emp.cargo,
         setor: emp.setor,
         date,
-        // Folga (dia não trabalhado da escala) e feriado/recesso não contam como falta
-        status: (!hasWorkToday || schoolDay) ? 'holiday' : 'absent',
-        shift: emp.jornadaTrabalho?.toLowerCase().includes('manhã') ? 'manha' :
-               emp.jornadaTrabalho?.toLowerCase().includes('tarde') ? 'tarde' :
-               emp.jornadaTrabalho?.toLowerCase().includes('noturno') ? 'noturno' : 'integral',
-        shiftMode: 'fixed',
-        expectedEntryTime,
-        expectedExitTime,
-        toleranceMinutes: ws?.toleranceMinutes ?? 10,
-        workDays,
-        useDailySchedules: Boolean(ws?.useDailySchedules),
-        dailySchedules: ws?.dailySchedules || null,
-        shiftType: (effWs as any)?.shiftType || 'single',
-        expectedEntryTime2: hasWorkToday && (effWs as any)?.shift2EntryTime ? (effWs as any).shift2EntryTime : '',
-        expectedExitTime2:  hasWorkToday && (effWs as any)?.shift2ExitTime  ? (effWs as any).shift2ExitTime  : '',
-        expectedEntryTime3: hasWorkToday && (effWs as any)?.shift3EntryTime ? (effWs as any).shift3EntryTime : '',
-        expectedExitTime3:  hasWorkToday && (effWs as any)?.shift3ExitTime  ? (effWs as any).shift3ExitTime  : '',
-        entryTime: '',
-        exitTime: '',
-        entryTime2: '',
-        exitTime2: '',
-        entryTime3: '',
-        exitTime3: '',
+        status: autoStatus,
+        ...sched,
+        entryTime: '', exitTime: '',
+        entryTime2: '', exitTime2: '',
+        entryTime3: '', exitTime3: '',
       };
     });
 
-    if (incorrectlyMarkedHolidayIds.length > 0) {
-      await EmployeeAttendance.updateMany(
-        { _id: { $in: incorrectlyMarkedHolidayIds }, schoolId },
-        { $set: { status: 'absent' } }
-      );
+    if (scheduleRefreshOps.length > 0) {
+      await EmployeeAttendance.bulkWrite(scheduleRefreshOps);
     }
 
     const todayBrt = new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString().slice(0, 10);

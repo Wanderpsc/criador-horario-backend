@@ -352,25 +352,8 @@ export default function EmployeeAttendancePage() {
       await api.put(`/employee-attendance/update-schedule/${employeeId}`, scheduleForm);
       toast.success('Horário de plantão salvo na ficha!');
       setEditingSchedule(null);
-      const rowIdx = rows.findIndex(r => r.employeeId === employeeId);
-      if (rowIdx >= 0) {
-        setRows(prev => prev.map((r, i) => i === rowIdx ? {
-          ...r,
-          shiftMode: scheduleForm.shiftMode,
-          expectedEntryTime: scheduleForm.shiftMode === 'rotating' ? scheduleForm.rotatingEntryTime : scheduleForm.entryTime,
-          expectedExitTime: scheduleForm.shiftMode === 'rotating' ? '' : scheduleForm.exitTime,
-          toleranceMinutes: scheduleForm.toleranceMinutes,
-          workDays: scheduleForm.workDays,
-          shiftType: scheduleForm.shiftType,
-          expectedEntryTime2: scheduleForm.shift2EntryTime,
-          expectedExitTime2: scheduleForm.shift2ExitTime,
-          expectedEntryTime3: scheduleForm.shift3EntryTime,
-          expectedExitTime3: scheduleForm.shift3ExitTime,
-          rotatingWorkHours: scheduleForm.rotatingWorkHours,
-          rotatingRestDays: scheduleForm.rotatingRestDays,
-          rotatingEntryTime: scheduleForm.rotatingEntryTime,
-        } : r));
-      }
+      // Recarrega o dia — o init-day devolve as linhas já sincronizadas com a ficha
+      await refetchDay();
     } catch (err: any) {
       toast.error(err.response?.data?.message || 'Erro ao salvar horário.');
     } finally {
@@ -1366,7 +1349,7 @@ ${sections}
                                             shift3ExitTime: row.expectedExitTime3 || '',
                                             rotatingWorkHours: row.rotatingWorkHours ?? 24,
                                             rotatingRestDays: row.rotatingRestDays ?? 1,
-                                            rotatingCycleStart: '',
+                                            rotatingCycleStart: (row as any).rotatingCycleStart || '',
                                             rotatingEntryTime: row.rotatingEntryTime || '07:00',
                                             useDailySchedules: Boolean((row as any).useDailySchedules),
                                             dailySchedules: ((row as any).dailySchedules || {}) as Record<string, { off?: boolean; shifts: { entry: string; exit: string }[] }>,
