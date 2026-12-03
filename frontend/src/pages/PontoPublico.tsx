@@ -624,6 +624,51 @@ export default function PontoPublico() {
               ];
               const multiShift = shifts.length > 1;
 
+              // ── Aviso de ponto fora do horário previsto ──────────────────
+              const hhmmToMin = (value?: string): number | null => {
+                if (!value) return null;
+                const [h, m] = value.split(':').map(Number);
+                return Number.isFinite(h) && Number.isFinite(m) ? h * 60 + m : null;
+              };
+              const clockParts = clock.split(':').map(Number);
+              const nowMin = clockParts[0] * 60 + clockParts[1];
+              const tolerance = ws?.toleranceMinutes ?? 10;
+              let outsideWarning: string | null = null;
+              if (!state.complete && state.nextAction && state.shiftNumber && !state.isExtraDay) {
+                const nextShift = shifts.find(s => s.n === state.shiftNumber);
+                if (state.nextAction === 'entry') {
+                  const sched = hhmmToMin(nextShift?.schedEntry);
+                  if (sched != null && nowMin > sched + tolerance) {
+                    outsideWarning = `Você está registrando a ENTRADA com ${nowMin - sched} min de atraso `
+                      + `(previsto: ${nextShift?.schedEntry}, tolerância de ${tolerance} min). `
+                      + 'O atraso será descontado da somatória de horas do dia.';
+                  }
+                } else {
+                  const sched = hhmmToMin(nextShift?.schedExit);
+                  if (sched != null && nowMin < sched) {
+                    outsideWarning = `Você está registrando a SAÍDA ${sched - nowMin} min antes do horário previsto `
+                      + `(${nextShift?.schedExit}). A saída antecipada reduz a somatória de horas do dia.`;
+                  }
+                }
+              }
+
+              // Pontualidade de um registro já feito (para exibir em cada célula)
+              const punctualityInfo = (shift: typeof shifts[number], action: 'entry' | 'exit'): { text: string; bad: boolean } | null => {
+                const registered = action === 'entry' ? shift.entry : shift.exit;
+                const scheduled = action === 'entry' ? shift.schedEntry : shift.schedExit;
+                const regMin = hhmmToMin(registered);
+                const schedMin = hhmmToMin(scheduled);
+                if (regMin == null || schedMin == null) return null;
+                if (action === 'entry') {
+                  const late = regMin - schedMin - tolerance;
+                  if (late > 0) return { text: `⚠ Atraso de ${late} min`, bad: true };
+                  return { text: '✓ No horário', bad: false };
+                }
+                const early = schedMin - regMin;
+                if (early > 0) return { text: `⚠ Saída antecipada ${early} min`, bad: true };
+                return { text: '✓ No horário', bad: false };
+              };
+
               const renderCell = (shift: typeof shifts[number], action: 'entry' | 'exit') => {
                 const registered = action === 'entry' ? shift.entry : shift.exit;
                 const scheduled = action === 'entry' ? shift.schedEntry : shift.schedExit;
@@ -656,6 +701,14 @@ export default function PontoPublico() {
                   >
                     <Icon size={20} className="mx-auto mb-1" />
                     <span className="block text-sm font-bold">{actionLabel}</span>
+                    {registered && (() => {
+                      const info = punctualityInfo(shift, action);
+                      return info ? (
+                        <span className={`block text-[11px] font-semibold ${info.bad ? 'text-red-600' : 'text-green-600'}`}>
+                          {info.text}
+                        </span>
+                      ) : null;
+                    })()}
                     <span className="block text-xs mt-0.5">
                       {registered
                         ? `✓ Registrada às ${registered}`
@@ -689,6 +742,20 @@ export default function PontoPublico() {
                       <p className="mt-1 text-xs">Os registros já enviados estão bloqueados e só podem ser corrigidos pela administração.</p>
                     </div>
                   ) : null}
+
+                  {outsideWarning && !state.complete && state.allowedNow && (
+                    <div className="relative rounded-2xl border-2 border-amber-400 bg-amber-50 p-4 text-amber-800 shadow-md">
+                      <div className="flex items-start gap-2">
+                        <AlertCircle size={22} className="flex-shrink-0 text-amber-500 animate-pulse" />
+                        <div>
+                          <p className="text-sm font-bold">Ponto fora do horário previsto</p>
+                          <p className="mt-1 text-xs leading-relaxed">{outsideWarning}</p>
+                        </div>
+                      </div>
+                      {/* seta do balão apontando para os botões */}
+                      <div className="absolute -bottom-2 left-1/2 h-4 w-4 -translate-x-1/2 rotate-45 border-b-2 border-r-2 border-amber-400 bg-amber-50" />
+                    </div>
+                  )}
 
                   {shifts.map(shift => (
                     <div key={shift.n} className="grid grid-cols-2 gap-3">
