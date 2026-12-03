@@ -1050,7 +1050,7 @@ export default function Employees() {
                   className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-500" />
               </div>
               <div>
-                <label className="block text-xs font-medium text-gray-600 mb-2">Dias de trabalho</label>
+                <label className="block text-xs font-medium text-gray-600 mb-2">Dias de trabalho <span className="font-normal text-gray-400">(desmarcados contam como Folga)</span></label>
                 <div className="flex flex-wrap gap-2">
                   {[
                     { key: 'monday', label: 'Seg' }, { key: 'tuesday', label: 'Ter' },

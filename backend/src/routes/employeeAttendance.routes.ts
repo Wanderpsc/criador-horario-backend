@@ -92,7 +92,7 @@ function calcDerived(data: any) {
     overtimeMinutes = workedMinutes - expectedMinutes;
   }
 
-  const isExcused = ['medical_leave', 'vacation', 'justified', 'holiday'].includes(data.status);
+  const isExcused = ['medical_leave', 'vacation', 'justified', 'holiday', 'day_off'].includes(data.status);
   const deficitMinutes = isExcused ? 0 : Math.max(0, expectedMinutes - workedMinutes);
 
   return { workedMinutes, expectedMinutes, overtimeMinutes, deficitMinutes, earlyDepartureMinutes, lateArrivalMinutes };
@@ -418,6 +418,7 @@ router.get('/report', auth, async (req: AuthRequest, res) => {
           medicalLeaveDays: 0,
           vacationDays: 0,
           justifiedDays: 0,
+          dayOffDays: 0,
           totalWorkedMinutes: 0,
           totalExpectedMinutes: 0,
           totalOvertimeMinutes: 0,
@@ -442,6 +443,7 @@ router.get('/report', auth, async (req: AuthRequest, res) => {
       else if (r.status === 'medical_leave') e.medicalLeaveDays++;
       else if (r.status === 'vacation') e.vacationDays++;
       else if (r.status === 'justified') e.justifiedDays++;
+      else if (r.status === 'day_off') e.dayOffDays++;
       e.records.push(r);
     }
 
@@ -516,7 +518,9 @@ router.get('/init-day', auth, async (req: AuthRequest, res) => {
         const diffHours          = (targetMs - cycleStart.getTime()) / 3_600_000;
         const posInCycle         = ((diffHours % cycleTotalHours) + cycleTotalHours) % cycleTotalHours;
         const isWorkDay          = posInCycle < cycleHours;
-        autoStatus = 'absent';  // fica "Falta" até o ponto ser batido, mesmo em folga do ciclo
+        // Dia de plantão fica "Falta" até o ponto ser batido; folga do ciclo
+        // (cadastrada na escala) é pré-marcada como "Folga"
+        autoStatus = isWorkDay ? 'absent' : 'day_off';
         sched = {
           shift: 'plantao',
           shiftMode: 'rotating',
@@ -539,9 +543,9 @@ router.get('/init-day', auth, async (req: AuthRequest, res) => {
         // Escala Fixa (usa a escala efetiva do dia — horários por dia, se houver)
         // Em feriado/recesso não há horário previsto (não gera déficit de horas)
         const hasWorkToday = hasWorkTodayFixed && !schoolDay;
-        // Fica "Falta" até o ponto ser batido, mesmo em folga/feriado
-        // (o administrador pode marcar Feriado/Folga manualmente)
-        autoStatus = 'absent';
+        // Dia de trabalho fica "Falta" até o ponto ser batido; folga cadastrada
+        // na escala vira "Folga"; feriado/recesso do calendário vira "Feriado"
+        autoStatus = schoolDay ? 'holiday' : (hasWorkTodayFixed ? 'absent' : 'day_off');
         sched = {
           shift: emp.jornadaTrabalho?.toLowerCase().includes('manhã') ? 'manha' :
                  emp.jornadaTrabalho?.toLowerCase().includes('tarde') ? 'tarde' :
@@ -592,7 +596,7 @@ router.get('/init-day', auth, async (req: AuthRequest, res) => {
           // Fica "Falta" até o ponto ser batido: só ajusta status criado pelo
           // sistema; não mexe em status lançados manualmente (presente, atestado,
           // férias, Feriado/Folga marcados pelo administrador etc.)
-          const autoManaged = (row.status === 'absent' || row.status === 'holiday')
+          const autoManaged = (row.status === 'absent' || row.status === 'holiday' || row.status === 'day_off')
             && (row.markedById === 'system' || !row.markedById);
           const newStatus = autoManaged ? autoStatus : row.status;
           const changed = newStatus !== row.status
@@ -603,7 +607,7 @@ router.get('/init-day', auth, async (req: AuthRequest, res) => {
             if (isRotating) {
               derived.expectedMinutes = sched.isRotatingWorkDay ? sched.rotatingWorkHours * 60 : 0;
               if (['present', 'remote'].includes(newStatus)) derived.workedMinutes = derived.expectedMinutes;
-              const isExcused = ['medical_leave', 'vacation', 'justified', 'holiday'].includes(newStatus);
+              const isExcused = ['medical_leave', 'vacation', 'justified', 'holiday', 'day_off'].includes(newStatus);
               derived.deficitMinutes = isExcused ? 0 : Math.max(0, derived.expectedMinutes - derived.workedMinutes);
             }
             Object.assign(row, derived);

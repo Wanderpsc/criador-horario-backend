@@ -16,7 +16,7 @@ export interface IEmployeeAttendance extends Document {
   // Turno
   shift: 'manha' | 'tarde' | 'noturno' | 'integral' | 'plantao';
   // Status
-  status: 'present' | 'absent' | 'partial' | 'medical_leave' | 'vacation' | 'justified' | 'holiday' | 'remote' | 'overtime_only';
+  status: 'present' | 'absent' | 'partial' | 'medical_leave' | 'vacation' | 'justified' | 'holiday' | 'day_off' | 'remote' | 'overtime_only';
   // Horários
   expectedEntryTime?: string;  // HH:mm
   expectedExitTime?: string;   // HH:mm
@@ -116,7 +116,7 @@ const employeeAttendanceSchema = new Schema<IEmployeeAttendance>(
     },
     status: {
       type: String,
-      enum: ['present', 'absent', 'partial', 'medical_leave', 'vacation', 'justified', 'holiday', 'remote', 'overtime_only'],
+      enum: ['present', 'absent', 'partial', 'medical_leave', 'vacation', 'justified', 'holiday', 'day_off', 'remote', 'overtime_only'],
       default: 'absent',
     },
     expectedEntryTime: { type: String },

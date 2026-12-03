@@ -120,7 +120,8 @@ const STATUS_OPTS = [
   { value: 'medical_leave', label: 'Afastamento/Atestado',color: 'bg-blue-100 text-blue-800',   dot: 'bg-blue-500' },
   { value: 'vacation',      label: 'Férias',             color: 'bg-purple-100 text-purple-800', dot: 'bg-purple-500' },
   { value: 'justified',     label: 'Falta Justificada',  color: 'bg-yellow-100 text-yellow-800', dot: 'bg-yellow-500' },
-  { value: 'holiday',       label: 'Feriado/Folga',      color: 'bg-gray-100 text-gray-700',    dot: 'bg-gray-400' },
+  { value: 'holiday',       label: 'Feriado',            color: 'bg-gray-100 text-gray-700',    dot: 'bg-gray-400' },
+  { value: 'day_off',       label: 'Folga',              color: 'bg-cyan-100 text-cyan-800',     dot: 'bg-cyan-500' },
   { value: 'remote',        label: 'Teletrabalho/Remoto',color: 'bg-indigo-100 text-indigo-800', dot: 'bg-indigo-500' },
   { value: 'overtime_only', label: 'Hora Extra',         color: 'bg-pink-100 text-pink-800',    dot: 'bg-pink-500' },
 ];
@@ -1609,7 +1610,7 @@ ${sections}
                                       )}
 
                                       <div>
-                                        <label className="text-xs font-semibold text-blue-700 block mb-1">Dias de trabalho</label>
+                                        <label className="text-xs font-semibold text-blue-700 block mb-1">Dias de trabalho <span className="font-normal text-blue-400">(desmarcados contam como Folga)</span></label>
                                         <div className="flex flex-wrap gap-2">
                                           {[['monday','Seg'],['tuesday','Ter'],['wednesday','Qua'],['thursday','Qui'],['friday','Sex'],['saturday','Sáb'],['sunday','Dom']].map(([val, lbl]) => (
                                             <label key={val} className="flex items-center gap-1 text-xs cursor-pointer">
