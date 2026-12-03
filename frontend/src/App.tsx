@@ -54,6 +54,7 @@ import PaymentsManagement from './pages/PaymentsManagement';
 import MessagesManagement from './pages/MessagesManagement';
 import InvoiceManagement from './pages/InvoiceManagement';
 import SaleContract from './pages/SaleContract';
+import Notifications from './pages/Notifications';
 import Layout from './components/Layout';
 import ErrorBoundary from './components/ErrorBoundary';
 
@@ -203,6 +204,7 @@ function App() {
           <Route path="ferias" element={<ClientRoute><Ferias /></ClientRoute>} />
           <Route path="settings" element={<ClientRoute><Settings /></ClientRoute>} />
           <Route path="audit-logs" element={<ClientRoute><AuditLogs /></ClientRoute>} />
+          <Route path="notifications" element={<Notifications />} />
           <Route path="timetables" element={<ClientRoute><Timetables /></ClientRoute>} />
           <Route path="sale-contract" element={<ClientRoute><SaleContract /></ClientRoute>} />
           

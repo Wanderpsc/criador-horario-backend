@@ -301,20 +301,21 @@ export default function DisplayPanel({
         oscillator.stop(startTime + duration);
       };
       
-      // Som de sino escolar (3 bips)
+      // Sino escolar ALTO e LONGO (~6 segundos) para marcar a troca de horário
       const now = audioContext.currentTime;
       const baseFreq = 880; // A5 (nota aguda)
-      
-      // Primeiro bip
-      createTone(baseFreq, now, 0.15, 0.3);
-      // Segundo bip
-      createTone(baseFreq, now + 0.2, 0.15, 0.3);
-      // Terceiro bip
-      createTone(baseFreq, now + 0.4, 0.25, 0.4);
-      
-      console.log('🔔 Som de sino tocado!');
+
+      // 10 toques fortes alternando agudo/médio (0,5s cada = 5 segundos)
+      for (let i = 0; i < 10; i++) {
+        const freq = i % 2 === 0 ? baseFreq : 660;
+        createTone(freq, now + i * 0.5, 0.45, 0.85);
+      }
+      // Toque final sustentado (campainha longa de 1,5s)
+      createTone(baseFreq, now + 5.0, 1.5, 0.9);
+
+      console.log('🔔 Sino longo de troca de horário tocado!');
       // Limpar contexto após uso
-      setTimeout(() => { audioContext.close(); }, 1000);
+      setTimeout(() => { audioContext.close(); }, 7000);
       }; // fim doPlay
       if (audioContext.state === 'suspended') {
         audioContext.resume().then(doPlay);

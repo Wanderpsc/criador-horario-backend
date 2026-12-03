@@ -124,12 +124,12 @@ export default function PontoPublico() {
   const [geoPos, setGeoPos] = useState<{ lat: number; lng: number } | null>(null);
   const [geoError, setGeoError] = useState<string>('');
   const [email, setEmail] = useState('');
-  const [clock, setClock] = useState(() => new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
+  const [clock, setClock] = useState(() => new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: 'America/Sao_Paulo' }));
 
   // Relógio em tempo real
   useEffect(() => {
     const id = setInterval(() => {
-      setClock(new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
+      setClock(new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: 'America/Sao_Paulo' }));
     }, 1000);
     return () => clearInterval(id);
   }, []);
@@ -145,6 +145,10 @@ export default function PontoPublico() {
       if (!err.response) {
         setErrorCode('NETWORK');
         setErrorMsg('Não foi possível conectar ao servidor. Verifique a internet do celular e tente novamente.');
+      } else if (err.response.data?.code === 'TEACHER_LINK') {
+        // Link antigo de professor: redirecionar para o ponto individual correto
+        window.location.replace(`${window.location.origin}${window.location.pathname}#/ponto-teacher/${token}`);
+        return;
       } else {
         setErrorCode(err.response.data?.code || '');
         setErrorMsg(err.response.data?.message || 'Erro ao carregar dados.');

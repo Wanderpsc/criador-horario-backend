@@ -779,14 +779,15 @@ router.get('/public/:token', async (req, res) => {
     const link = await AttendanceLink.findOne({ token: req.params.token });
     if (!link) return res.status(404).json({ message: 'Link não encontrado.' });
     if (!link.isActive) return res.status(410).json({ message: 'Este link foi desativado.' });
+    if (link.personType === 'teacher') {
+      return res.status(410).json({
+        code: 'TEACHER_LINK',
+        message: 'Use o ponto individual do professor, que registra entrada na escola e presença por aula.',
+      });
+    }
     const deviceCheck = await verifyAttendanceDevice(req, String(link._id));
     if (!deviceCheck.valid) {
       return res.status(deviceCheck.code === 'DEVICE_NOT_REGISTERED' ? 428 : 403).json(deviceCheck);
-    }
-    if (link.personType === 'teacher') {
-      return res.status(410).json({
-        message: 'Use o ponto individual do professor, que registra entrada na escola e presença por aula.',
-      });
     }
 
     const today = todayISO();

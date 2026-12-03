@@ -1229,7 +1229,7 @@ const TeacherSubjectAssociation: React.FC = () => {
       </div>
 
       {/* Lista de Lotações por Professor */}
-      <div id="todas-lotacoes" className="bg-white rounded-lg shadow-md p-6 scroll-mt-6">
+      <div id="todas-lotacoes" className="bg-white rounded-lg shadow-md p-6 scroll-mt-6 border-t-8 border-blue-600">
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-xl font-bold">Todas as Lotações</h2>
           <div className="flex space-x-3">
@@ -1350,8 +1350,21 @@ const TeacherSubjectAssociation: React.FC = () => {
         )}
       </div>
 
+      {/* Divisória visível entre as duas seções */}
+      <div className="my-10 flex items-center gap-4" aria-hidden="true">
+        <div className="flex-1 h-1.5 bg-gradient-to-r from-blue-600 to-green-600 rounded-full" />
+        <button
+          onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+          className="text-xs font-semibold text-gray-500 hover:text-blue-600 border border-gray-300 rounded-full px-3 py-1 bg-white"
+          title="Voltar ao início da página"
+        >
+          ⬆ Topo
+        </button>
+        <div className="flex-1 h-1.5 bg-gradient-to-r from-green-600 to-blue-600 rounded-full" />
+      </div>
+
       {/* Lista de Lotações por Componente Curricular */}
-      <div id="componentes-professores" className="bg-white rounded-lg shadow-md p-6 scroll-mt-6">
+      <div id="componentes-professores" className="bg-white rounded-lg shadow-md p-6 scroll-mt-6 border-t-8 border-green-600">
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-xl font-bold">Componentes Curriculares e Professores Lotados</h2>
           <div className="flex gap-3">

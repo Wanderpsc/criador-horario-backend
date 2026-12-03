@@ -53,6 +53,23 @@ export default function Teachers() {
   const [selectedTeacher, setSelectedTeacher] = useState<Teacher | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
 
+  // ─── Busca de professores por nome/iniciais ─────────────────────
+  const [searchTerm, setSearchTerm] = useState('');
+  const normalizeText = (s: string) =>
+    s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+  const filteredTeachers = useMemo(() => {
+    const query = normalizeText(searchTerm);
+    if (!query) return teachers;
+    const terms = query.split(/\s+/).filter(Boolean);
+    return teachers.filter(teacher => {
+      const name = normalizeText(teacher.name || '');
+      const words = name.split(/\s+/);
+      return terms.every(term =>
+        words.some(w => w.startsWith(term)) || name.includes(term)
+      );
+    });
+  }, [teachers, searchTerm]);
+
   // ─── Link de ponto eletrônico ──────────────────────────────────
   const [pontoModalOpen, setPontoModalOpen] = useState(false);
   const [pontoLink, setPontoLink] = useState('');
@@ -612,6 +629,22 @@ export default function Teachers() {
         </div>
       </div>
 
+      {/* Busca automática por iniciais */}
+      <div className="mb-4">
+        <input
+          type="text"
+          value={searchTerm}
+          onChange={(e) => setSearchTerm(e.target.value)}
+          placeholder="🔍 Buscar professor por nome ou iniciais (ex: ma jo)..."
+          className="w-full md:w-96 border border-gray-300 rounded-lg px-4 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+        />
+        {searchTerm && (
+          <span className="ml-3 text-sm text-gray-500">
+            {filteredTeachers.length} professor(es) encontrado(s)
+          </span>
+        )}
+      </div>
+
       {loading ? (
         <div className="card">
           <p>Carregando...</p>
@@ -622,7 +655,12 @@ export default function Teachers() {
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {teachers.map((teacher) => (
+          {filteredTeachers.length === 0 && (
+            <div className="col-span-full card text-center py-8">
+              <p className="text-gray-500">Nenhum professor corresponde à busca "{searchTerm}"</p>
+            </div>
+          )}
+          {filteredTeachers.map((teacher) => (
             <div key={teacher.id} className="card">
               <div className="flex justify-between items-start mb-4">
                 <div>

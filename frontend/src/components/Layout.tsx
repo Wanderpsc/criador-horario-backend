@@ -34,6 +34,7 @@ import {
   Menu,
   X,
   FileHeart,
+  RefreshCw,
 } from 'lucide-react';
 import { useState, useEffect, useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
@@ -51,6 +52,29 @@ export default function Layout() {
   const location = useLocation();
   const [sidebarSchoolName, setSidebarSchoolName] = useState<string>('');
   const [yearDropdownOpen, setYearDropdownOpen] = useState(false);
+  const [updating, setUpdating] = useState(false);
+
+  // "Nova Atualização": busca a versão mais recente publicada do sistema,
+  // limpa os caches do navegador/PWA e recarrega a página.
+  const handleForceUpdate = async () => {
+    setUpdating(true);
+    toast.loading('Buscando a versão mais recente do sistema...', { id: 'force-update' });
+    try {
+      if ('serviceWorker' in navigator) {
+        const registrations = await navigator.serviceWorker.getRegistrations();
+        await Promise.all(registrations.map(reg => reg.update().catch(() => {})));
+      }
+      if ('caches' in window) {
+        const keys = await caches.keys();
+        await Promise.all(keys.map(key => caches.delete(key)));
+      }
+      toast.success('Atualização aplicada! Recarregando...', { id: 'force-update' });
+    } catch {
+      toast.dismiss('force-update');
+    } finally {
+      setTimeout(() => window.location.reload(), 600);
+    }
+  };
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const yearDropdownRef = useRef<HTMLDivElement>(null);
 
@@ -549,6 +573,17 @@ export default function Layout() {
                 )}
               </div>
             )}
+
+            {/* Nova Atualização — força baixar a versão mais recente do sistema */}
+            <button
+              onClick={handleForceUpdate}
+              disabled={updating}
+              className="hidden sm:flex items-center gap-1.5 bg-emerald-500/90 hover:bg-emerald-500 text-white text-xs font-bold px-3 py-2 rounded-lg transition-all disabled:opacity-60"
+              title="Buscar e aplicar a versão mais recente do sistema"
+            >
+              <RefreshCw size={14} className={updating ? 'animate-spin' : ''} />
+              {updating ? 'Atualizando...' : 'Nova Atualização'}
+            </button>
 
             {/* Centro de Notificações - Apenas para clientes */}
             {user?.role !== 'admin' && user?.role !== 'super-admin' && <NotificationCenter />}

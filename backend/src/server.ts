@@ -5,6 +5,10 @@
  * Todos os direitos reservados.
  */
 
+// Fuso horário padrão do sistema: Brasília (BRT). Precisa ser definido antes
+// de qualquer uso de Date para valer em todo o processo (Render roda em UTC).
+process.env.TZ = process.env.TZ || 'America/Sao_Paulo';
+
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
