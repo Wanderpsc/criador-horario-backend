@@ -18,6 +18,8 @@ export interface ITeacherPontoLink extends Document {
   areaM2: number;
   requirePhoto: boolean;
   graceMinutes: number;
+  schoolDayStart: string;  // HH:mm - abertura do ponto de permanência (padrão 07:00)
+  schoolDayEnd: string;    // HH:mm - horário de saída da escola (fecha o ponto)
   activeTimetableId?: string;
   createdAt: Date;
 }
@@ -36,6 +38,8 @@ const TeacherPontoLinkSchema = new Schema<ITeacherPontoLink>(
     areaM2:             { type: Number, default: 1000 },
     requirePhoto:       { type: Boolean, default: false },
     graceMinutes:       { type: Number, default: 10 },
+    schoolDayStart:     { type: String, default: '07:00' }, // abertura do ponto de permanência
+    schoolDayEnd:       { type: String, default: '' },      // horário de saída (fecha o ponto)
     activeTimetableId:  { type: String, default: '' }, // scheduleId do timetable ativo para o ponto
   },
   { timestamps: true }

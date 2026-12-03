@@ -48,6 +48,13 @@ interface SubjectClassDetail {
   futureDates?: FutureDate[];
 }
 
+const formatMinutesHM = (min: number) => {
+  const total = Math.max(0, Math.round(min || 0));
+  const h = Math.floor(total / 60);
+  const m = total % 60;
+  return h > 0 ? `${h}h${m > 0 ? String(m).padStart(2, '0') : ''}` : `${m}min`;
+};
+
 interface TeacherReport {
   teacherId: string;
   teacherName: string;
@@ -77,6 +84,16 @@ interface TeacherReport {
       exceptionReason: string;
       justification: string;
     }>;
+  };
+  permanence?: {
+    windowStart: string;
+    windowEnd: string;
+    presenceMinutes: number;
+    classMinutes: number;
+    pedagogicalMinutes: number;
+    outOfSchoolMinutes: number;
+    noRegisterDates: string[];
+    entryOnlyDates: string[];
   };
   subjectClassDetails: SubjectClassDetail[];
   // Pagamento de Aulas
@@ -671,6 +688,20 @@ const fmtDate = (dateStr: string) => {
               + '<span style="color:#b45309;">' + report.electronicPointSummary.exceptionClasses + ' com ressalva</span> · '
               + report.electronicPointSummary.schoolPresenceDays + ' dia(s) com permanência comprovada</div>'
             : '')
+          + (report.permanence
+            ? '<div style="margin-top:4px;font-size:9pt;color:#334155;">🏫 Permanência (' + report.permanence.windowStart
+              + (report.permanence.windowEnd ? ' às ' + report.permanence.windowEnd : ' até a última aula') + '): '
+              + '<strong>' + formatMinutesHM(report.permanence.presenceMinutes) + '</strong> na escola · '
+              + '<span style="color:#0369a1;">' + formatMinutesHM(report.permanence.pedagogicalMinutes) + ' de Horário Pedagógico</span> · '
+              + '<span style="color:#b91c1c;">' + formatMinutesHM(report.permanence.outOfSchoolMinutes) + ' fora da escola (sem registro)</span>'
+              + (report.permanence.noRegisterDates.length > 0
+                ? '<br/>Sem registro de entrada (fora do serviço): ' + report.permanence.noRegisterDates.map(d => new Date(d + 'T12:00:00').toLocaleDateString('pt-BR')).join(', ')
+                : '')
+              + (report.permanence.entryOnlyDates.length > 0
+                ? '<br/>Entrada sem saída registrada: ' + report.permanence.entryOnlyDates.map(d => new Date(d + 'T12:00:00').toLocaleDateString('pt-BR')).join(', ')
+                : '')
+              + '</div>'
+            : '')
           + '</div>'
           + ((report.electronicPointSummary?.exceptionRecords.length ?? 0) > 0
             ? '<div style="margin:6px 0 10px;padding:8px 10px;background:#fffbeb;border:1px solid #fcd34d;border-radius:5px;font-size:8.5pt;">'
@@ -1251,6 +1282,44 @@ const fmtDate = (dateStr: string) => {
                     </div>
                   )}
 
+                  {report.permanence && (report.permanence.presenceMinutes > 0 || report.permanence.outOfSchoolMinutes > 0 || report.permanence.noRegisterDates.length > 0 || report.permanence.entryOnlyDates.length > 0) && (
+                    <div className="mb-4 rounded-xl border border-indigo-200 bg-indigo-50/60 p-3">
+                      <p className="font-bold text-indigo-900 text-sm mb-2">
+                        🏫 Permanência na escola ({report.permanence.windowStart}{report.permanence.windowEnd ? ` às ${report.permanence.windowEnd}` : ' até o fim da última aula'})
+                      </p>
+                      <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-center">
+                        <div className="rounded-lg border border-indigo-200 bg-white p-2">
+                          <p className="text-lg font-black text-indigo-800">{formatMinutesHM(report.permanence.presenceMinutes)}</p>
+                          <p className="text-[11px] font-semibold text-indigo-700">Na escola (registrado)</p>
+                        </div>
+                        <div className="rounded-lg border border-green-200 bg-white p-2">
+                          <p className="text-lg font-black text-green-700">{formatMinutesHM(report.permanence.classMinutes)}</p>
+                          <p className="text-[11px] font-semibold text-green-700">Em sala de aula</p>
+                        </div>
+                        <div className="rounded-lg border border-sky-200 bg-white p-2">
+                          <p className="text-lg font-black text-sky-700">{formatMinutesHM(report.permanence.pedagogicalMinutes)}</p>
+                          <p className="text-[11px] font-semibold text-sky-700">Horário Pedagógico</p>
+                        </div>
+                        <div className="rounded-lg border border-red-200 bg-white p-2">
+                          <p className="text-lg font-black text-red-700">{formatMinutesHM(report.permanence.outOfSchoolMinutes)}</p>
+                          <p className="text-[11px] font-semibold text-red-700">Fora da escola (sem registro)</p>
+                        </div>
+                      </div>
+                      <p className="text-[11px] text-indigo-700 mt-2">
+                        Horário Pedagógico = tempo registrado na escola fora da sala de aula. Sem registro de entrada, o período de permanência é relatado como fora da escola/fora do serviço.
+                      </p>
+                      {report.permanence.noRegisterDates.length > 0 && (
+                        <p className="text-xs text-red-700 mt-1">
+                          ⚠️ Sem registro de entrada na escola em: {report.permanence.noRegisterDates.map(d => new Date(`${d}T12:00:00`).toLocaleDateString('pt-BR')).join(', ')}
+                        </p>
+                      )}
+                      {report.permanence.entryOnlyDates.length > 0 && (
+                        <p className="text-xs text-amber-700 mt-1">
+                          ⏳ Entrada sem saída registrada (permanência não comprovada) em: {report.permanence.entryOnlyDates.map(d => new Date(`${d}T12:00:00`).toLocaleDateString('pt-BR')).join(', ')}
+                        </p>
+                      )}
+                    </div>
+                  )}
                   {(report.electronicPointSummary?.exceptionRecords.length ?? 0) > 0 && (
                     <div className="mb-4 rounded-xl border border-amber-300 bg-amber-50 p-3">
                       <p className="font-bold text-amber-900 text-sm mb-2">Pontos registrados com ressalva</p>

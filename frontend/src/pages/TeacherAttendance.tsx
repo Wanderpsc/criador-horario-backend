@@ -114,6 +114,8 @@ export default function TeacherAttendance() {
     requirePhoto: false,
     graceMinutes: '10',
     activeTimetableId: '',
+    schoolDayStart: '07:00',
+    schoolDayEnd: '',
   });
 
   // Detectar se a data selecionada é um sábado
@@ -655,6 +657,8 @@ export default function TeacherAttendance() {
         requirePhoto: r.data.requirePhoto || false,
         graceMinutes: String(r.data.graceMinutes ?? 10),
         activeTimetableId: r.data.activeTimetableId || '',
+        schoolDayStart: r.data.schoolDayStart || '07:00',
+        schoolDayEnd: r.data.schoolDayEnd || '',
       });
     } catch {
       toast.error('Erro ao carregar link de ponto de professores.');
@@ -674,6 +678,8 @@ export default function TeacherAttendance() {
         requirePhoto: pontoSettings.requirePhoto,
         graceMinutes: parseInt(pontoSettings.graceMinutes as string) || 10,
         activeTimetableId: pontoSettings.activeTimetableId || '',
+        schoolDayStart: pontoSettings.schoolDayStart || '07:00',
+        schoolDayEnd: pontoSettings.schoolDayEnd || '',
       });
       setTeacherPontoLink(r.data);
       toast.success('Configurações salvas!');
@@ -1245,6 +1251,27 @@ export default function TeacherAttendance() {
                       onChange={e => setPontoSettings(s => ({ ...s, graceMinutes: e.target.value }))}
                       className="w-20 text-sm border border-gray-200 rounded-lg px-2 py-1.5 focus:ring-2 focus:ring-green-400 focus:outline-none" />
                     <span className="text-xs text-gray-400">Após o término da aula</span>
+                  </div>
+
+                  {/* Janela de permanência na escola */}
+                  <div className="rounded-lg border border-indigo-100 bg-indigo-50/50 p-3">
+                    <label className="text-sm font-medium text-gray-700 block mb-2">🏫 Permanência na escola</label>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-xs text-gray-500">Entrada a partir de</span>
+                      <input type="time" value={pontoSettings.schoolDayStart}
+                        onChange={e => setPontoSettings(s => ({ ...s, schoolDayStart: e.target.value }))}
+                        className="text-sm border border-gray-200 rounded-lg px-2 py-1.5 focus:ring-2 focus:ring-green-400 focus:outline-none" />
+                      <span className="text-xs text-gray-500">Horário de saída</span>
+                      <input type="time" value={pontoSettings.schoolDayEnd}
+                        onChange={e => setPontoSettings(s => ({ ...s, schoolDayEnd: e.target.value }))}
+                        className="text-sm border border-gray-200 rounded-lg px-2 py-1.5 focus:ring-2 focus:ring-green-400 focus:outline-none" />
+                    </div>
+                    <p className="text-xs text-gray-400 mt-2">
+                      O ponto abre para a entrada do professor no horário acima (padrão 07:00) e a saída é liberada no
+                      horário de saída — ou no fim da última aula dele, o que for mais tarde. O tempo na escola fora de
+                      sala de aula conta como <strong>Horário Pedagógico</strong> no relatório; sem registro de entrada,
+                      o período é relatado como fora da escola.
+                    </p>
                   </div>
 
                   {/* Horário de referência para o ponto */}

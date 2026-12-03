@@ -242,6 +242,14 @@ router.get('/deficit-surplus', auth, async (req: AuthRequest, res) => {
       date: { $gte: startDateStr, $lte: endDateStr },
     }).sort({ date: 1, period: 1 });
 
+    // Janela de permanência do ponto de professores (para Horário Pedagógico)
+    const permCfg = await TeacherPontoLink.findOne({ schoolId, isActive: true })
+      .select('schoolDayStart schoolDayEnd').lean() as any;
+    const permWindowStart = permCfg?.schoolDayStart || '07:00';
+    const permWindowEndCfg = permCfg?.schoolDayEnd || '';
+    const toMinP = (time: string) => { const [h, m] = String(time || '').split(':').map(Number); return (h || 0) * 60 + (m || 0); };
+    const todayBrt = new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString().slice(0, 10);
+
     for (const teacher of teachers) {
       // Buscar disciplinas e turmas do professor (TeacherSubject tem String IDs, não refs)
       const teacherSubjects = await TeacherSubject.find({ 
@@ -594,6 +602,42 @@ router.get('/deficit-surplus', auth, async (req: AuthRequest, res) => {
         (record.schoolArrivalDelayMinutes || 0) > 0
       ).length;
 
+      // ── Permanência: Horário Pedagógico × tempo fora da escola ──────────────
+      // Na escola e fora de sala = Horário Pedagógico; sem registro de entrada
+      // em dia já encerrado = fora da escola/fora do serviço (salvo dia abonado)
+      let permPresenceMinutes = 0;
+      let permClassMinutes = 0;
+      let permPedagogicalMinutes = 0;
+      let permOutMinutes = 0;
+      const permNoRegisterDates: string[] = [];
+      const permEntryOnlyDates: string[] = [];
+      for (const rec of attendanceRecords as any[]) {
+        const dayClasses = rec.classes || [];
+        if (dayClasses.length > 0 && dayClasses.every((c: any) => c.status === 'justified')) continue; // abonado
+        const lastEnd = dayClasses.map((c: any) => c.endTime).filter(Boolean)
+          .sort((a: string, b: string) => toMinP(b) - toMinP(a))[0] || '';
+        const dayEnd = permWindowEndCfg && (!lastEnd || toMinP(permWindowEndCfg) >= toMinP(lastEnd))
+          ? permWindowEndCfg : lastEnd;
+        const expectedMin = dayEnd ? Math.max(0, toMinP(dayEnd) - toMinP(permWindowStart)) : 0;
+        const inClassMin = dayClasses
+          .filter((c: any) => c.status === 'present' && !c.isPedagogical && c.startTime && c.endTime)
+          .reduce((sum: number, c: any) => sum + Math.max(0, toMinP(c.endTime) - toMinP(c.startTime)), 0);
+        permClassMinutes += inClassMin;
+        if (rec.schoolEntryTime && rec.schoolExitTime) {
+          const stayed = Math.max(0, toMinP(rec.schoolExitTime) - toMinP(rec.schoolEntryTime));
+          permPresenceMinutes += stayed;
+          permPedagogicalMinutes += Math.max(0, stayed - inClassMin);
+          permOutMinutes += Math.max(0, expectedMin - stayed);
+        } else if (rec.date < todayBrt) {
+          if (rec.schoolEntryTime) {
+            permEntryOnlyDates.push(rec.date);
+          } else {
+            permNoRegisterDates.push(rec.date);
+            permOutMinutes += expectedMin;
+          }
+        }
+      }
+
       // Incluir professor no relatório se tiver dados (TeacherSubject OU frequência)
       if (subjectClassDetails.length > 0 || attendanceRecords.length > 0) {
         reports.push({
@@ -615,6 +659,16 @@ router.get('/deficit-surplus', auth, async (req: AuthRequest, res) => {
             schoolEntryOnlyDays,
             schoolLateArrivalDays,
             exceptionRecords,
+          },
+          permanence: {
+            windowStart: permWindowStart,
+            windowEnd: permWindowEndCfg,
+            presenceMinutes: permPresenceMinutes,
+            classMinutes: permClassMinutes,
+            pedagogicalMinutes: permPedagogicalMinutes,
+            outOfSchoolMinutes: permOutMinutes,
+            noRegisterDates: permNoRegisterDates,
+            entryOnlyDates: permEntryOnlyDates,
           },
           subjectClassDetails
         });

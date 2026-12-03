@@ -73,6 +73,8 @@ interface ScheduleData {
   isMakeupSaturday?: boolean;
   followWeekday?: string | null;
   slots: ScheduleSlot[];
+  schoolDayStart?: string;
+  schoolDayEnd?: string;
   attendance: {
     _id?: string;
     classes: ClassRecord[];
@@ -494,7 +496,10 @@ export default function PontoPublicoTeacher() {
                 </div>
                 <div>
                   <p className="font-bold text-blue-950">Permanência na escola</p>
-                  <p className="text-xs text-blue-700">Entrada na primeira jornada e saída após o último horário</p>
+                  <p className="text-xs text-blue-700">
+                    Entrada a partir das {scheduleData?.schoolDayStart || '07:00'}
+                    {scheduleData?.schoolDayEnd ? ` · saída às ${scheduleData.schoolDayEnd}` : ' · saída após o último horário'}
+                  </p>
                 </div>
               </div>
               <div className="grid grid-cols-2 gap-2 text-xs mb-3">

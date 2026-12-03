@@ -148,6 +148,8 @@ async function resolveIndividualTeacherLink(token: string) {
     requirePhoto: settings?.requirePhoto || false,
     graceMinutes: settings?.graceMinutes ?? 10,
     activeTimetableId: settings?.activeTimetableId || '',
+    schoolDayStart: settings?.schoolDayStart || '07:00',
+    schoolDayEnd: settings?.schoolDayEnd || '',
   };
 }
 
@@ -311,10 +313,15 @@ router.get('/teacher-ponto-link', auth, schoolAdminOnly, async (req: AuthRequest
 router.put('/teacher-ponto-link/settings', auth, schoolAdminOnly, async (req: AuthRequest, res) => {
   try {
     const schoolId = req.user!.schoolId || req.user!.id;
-    const { requireGeolocation, latitude, longitude, areaM2, requirePhoto, graceMinutes, activeTimetableId } = req.body;
+    const { requireGeolocation, latitude, longitude, areaM2, requirePhoto, graceMinutes, activeTimetableId, schoolDayStart, schoolDayEnd } = req.body;
+    const isHHmm = (v: any) => typeof v === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(v);
     const link = await TeacherPontoLink.findOneAndUpdate(
       { schoolId, isActive: true },
-      { requirePhoto, graceMinutes, activeTimetableId: activeTimetableId || '' },
+      {
+        requirePhoto, graceMinutes, activeTimetableId: activeTimetableId || '',
+        schoolDayStart: isHHmm(schoolDayStart) ? schoolDayStart : '07:00',
+        schoolDayEnd: isHHmm(schoolDayEnd) ? schoolDayEnd : '',
+      },
       { new: true }
     );
     if (!link) return res.status(404).json({ message: 'Link não encontrado.' });
@@ -408,6 +415,8 @@ router.get('/teacher-public/:token', async (req, res) => {
       areaM2: link.areaM2 || 1000,
       requirePhoto: link.requirePhoto,
       graceMinutes: link.graceMinutes ?? 10,
+      schoolDayStart: (link as any).schoolDayStart || '07:00',
+      schoolDayEnd: (link as any).schoolDayEnd || '',
     });
   } catch (err: any) {
     res.status(500).json({ message: err.message });
@@ -506,6 +515,8 @@ router.post('/teacher-public/:token/teacher-schedule', async (req, res) => {
       followWeekday,
       slots,       // horário do timetable (para referência)
       attendance: attendance ? attendance.toObject() : null,
+      schoolDayStart: (link as any).schoolDayStart || '07:00',
+      schoolDayEnd: (link as any).schoolDayEnd || '',
     });
   } catch (err: any) {
     console.error('[teacher-ponto] teacher-schedule error:', err);
@@ -564,21 +575,18 @@ router.post('/teacher-public/:token/school-presence', async (req, res) => {
       effectiveDayKey,
       link.activeTimetableId || undefined
     );
-    if (slots.length === 0) {
-      return res.status(400).json({ message: 'Nenhuma aula prevista para este professor hoje.' });
-    }
-
-    const firstStartTime = slots
-      .map(slot => slot.startTime)
-      .filter(Boolean)
-      .sort((a, b) => toMin(a) - toMin(b))[0];
+    // Janela de permanência na escola: abre no horário configurado (padrão 07:00)
+    // e fecha no horário de saída configurado — ou no fim da última aula do
+    // professor, o que for mais tarde. Vale mesmo em dia sem aulas na grade.
+    const windowStart = (link as any).schoolDayStart || '07:00';
     const lastEndTime = slots
       .map(slot => slot.endTime)
       .filter(Boolean)
-      .sort((a, b) => toMin(b) - toMin(a))[0];
-    if (!firstStartTime || !lastEndTime) {
-      return res.status(400).json({ message: 'O horário atual não possui início e término válidos.' });
-    }
+      .sort((a, b) => toMin(b) - toMin(a))[0] || '';
+    const configuredEnd = (link as any).schoolDayEnd || '';
+    const windowEnd = configuredEnd && (!lastEndTime || toMin(configuredEnd) >= toMin(lastEndTime))
+      ? configuredEnd
+      : lastEndTime;
 
     let attendance = await TeacherAttendance.findOne({
       teacherId,
@@ -613,18 +621,21 @@ router.post('/teacher-public/:token/school-presence', async (req, res) => {
       });
     }
 
-    (attendance as any).expectedFirstStartTime = firstStartTime;
-    (attendance as any).expectedLastEndTime = lastEndTime;
+    (attendance as any).expectedFirstStartTime = windowStart;
+    (attendance as any).expectedLastEndTime = windowEnd;
 
     if (action === 'entry') {
       if ((attendance as any).schoolEntryTime) {
         return res.status(409).json({ message: 'A entrada na escola já foi registrada hoje.' });
       }
+      if (toMin(now) < toMin(windowStart)) {
+        return res.status(400).json({ message: `O registro de entrada na escola abre às ${windowStart}.` });
+      }
       (attendance as any).schoolEntryTime = now;
       (attendance as any).schoolEntryAt = new Date();
       (attendance as any).schoolArrivalDelayMinutes = Math.max(
         0,
-        toMin(now) - toMin(firstStartTime) - (link.graceMinutes ?? 10)
+        toMin(now) - toMin(windowStart) - (link.graceMinutes ?? 10)
       );
       (attendance as any).schoolEntryLocationValid = locationCheck.valid;
       (attendance as any).schoolPresenceMarkedById = 'self';
@@ -637,9 +648,9 @@ router.post('/teacher-public/:token/school-presence', async (req, res) => {
       if ((attendance as any).schoolExitTime) {
         return res.status(409).json({ message: 'A saída da escola já foi registrada hoje.' });
       }
-      if (toMin(now) < toMin(lastEndTime)) {
+      if (windowEnd && toMin(now) < toMin(windowEnd)) {
         return res.status(400).json({
-          message: `A saída só poderá ser registrada após o último horário, às ${lastEndTime}.`,
+          message: `A saída só poderá ser registrada a partir das ${windowEnd} (fim da permanência diária).`,
         });
       }
       (attendance as any).schoolExitTime = now;
