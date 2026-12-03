@@ -37,7 +37,8 @@ const classAttendanceSchema = new mongoose.Schema({
   },
   status: {
     type: String,
-    enum: ['present', 'absent', 'pending'],
+    // justified = falta abonada (ex.: atestado médico) — não conta como dada nem como déficit
+    enum: ['present', 'absent', 'pending', 'justified'],
     default: 'pending'
   },
   markedAt: {
@@ -182,8 +183,12 @@ teacherAttendanceSchema.pre('save', function(next) {
     this.totalAbsentClasses = this.classes.filter((c: any) => c.status === 'absent').length;
     this.totalPendingClasses = this.classes.filter((c: any) => c.status === 'pending').length;
     
-    if (this.totalScheduledClasses > 0) {
-      this.attendanceRate = (this.totalPresentClasses / this.totalScheduledClasses) * 100;
+    const justified = this.classes.filter((c: any) => c.status === 'justified').length;
+    const effectiveScheduled = this.totalScheduledClasses - justified;
+    if (effectiveScheduled > 0) {
+      this.attendanceRate = (this.totalPresentClasses / effectiveScheduled) * 100;
+    } else if (this.totalScheduledClasses > 0) {
+      this.attendanceRate = 100; // dia todo abonado
     }
   }
   next();

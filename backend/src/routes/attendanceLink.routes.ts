@@ -21,6 +21,7 @@ import SchoolDay from '../models/SchoolDay';
 import { auth, AuthRequest, schoolAdminOnly } from '../middleware/auth';
 import { sendPontoNotificationEmail } from '../services/email.service';
 import { getAttendanceLocation, validateAttendanceLocation } from '../services/attendance-location.service';
+import { getLeaveForDate } from '../services/attendance-leave.service';
 import {
   compareEnrollmentToken,
   createDeviceSecret,
@@ -333,6 +334,28 @@ function minutesBetween(entry?: string, exit?: string): number {
           status: 403,
           body: {
             message: 'Este ponto foi recusado pela administração. Procure a central para regularização manual.',
+          },
+        };
+      }
+      // Dia coberto por atestado ou férias: registro de ponto dispensado
+      if (attendance && ['medical_leave', 'vacation'].includes(attendance.status)) {
+        return {
+          status: 403,
+          body: {
+            message: attendance.status === 'vacation'
+              ? 'Você está em gozo de férias nesta data. O registro de ponto está dispensado.'
+              : 'Esta data está coberta por atestado médico. O registro de ponto está dispensado.',
+          },
+        };
+      }
+      const leaveToday = await getLeaveForDate(link.schoolId, 'employee', String(link.personId), attendanceDate);
+      if (!attendance && leaveToday) {
+        return {
+          status: 403,
+          body: {
+            message: leaveToday.type === 'vacation'
+              ? 'Você está em gozo de férias nesta data. O registro de ponto está dispensado.'
+              : 'Esta data está coberta por atestado médico. O registro de ponto está dispensado.',
           },
         };
       }

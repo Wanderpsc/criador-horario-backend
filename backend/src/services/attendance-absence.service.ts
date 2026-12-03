@@ -9,6 +9,7 @@ import Schedule from '../models/Schedule';
 import Subject from '../models/Subject';
 import Class from '../models/Class';
 import SchoolDay from '../models/SchoolDay';
+import { loadLeavesForWindow, leaveOnDate, LeaveInfo } from './attendance-leave.service';
 
 const DAYS_EN = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
 const DAYS_PT: Record<string, string> = {
@@ -111,8 +112,11 @@ async function upsertEmployeeAbsence(
     expectedEntryTime?: string;
     expectedExitTime?: string;
     expectedMinutes: number;
-  }
+  },
+  leave: LeaveInfo | null = null
 ): Promise<boolean> {
+  // Afastamento registrado (atestado/férias): dia justificado, sem falta
+  const status = leave ? (leave.type === 'medical' ? 'medical_leave' : 'vacation') : 'absent';
   const result = await EmployeeAttendance.updateOne(
     { schoolId: employee.schoolId, employeeId: String(employee._id), date: data.date },
     {
@@ -125,7 +129,7 @@ async function upsertEmployeeAbsence(
         date: data.date,
         dayOfWeek: data.dayKey,
         shift: data.shift,
-        status: 'absent',
+        status,
         expectedEntryTime: data.expectedEntryTime,
         expectedExitTime: data.expectedExitTime,
         expectedEntryTime2: schedule.shift2EntryTime,
@@ -135,10 +139,13 @@ async function upsertEmployeeAbsence(
         shiftType: schedule.shiftType || 'single',
         workedMinutes: 0,
         expectedMinutes: data.expectedMinutes,
-        deficitMinutes: data.expectedMinutes,
+        deficitMinutes: leave ? 0 : data.expectedMinutes,
+        justification: leave ? leave.label : undefined,
         markedById: 'system',
-        markedByName: 'Fechamento automático',
-        observations: 'Falta gerada automaticamente por ausência de registro de ponto.',
+        markedByName: leave ? 'Afastamento registrado' : 'Fechamento automático',
+        observations: leave
+          ? leave.label
+          : 'Falta gerada automaticamente por ausência de registro de ponto.',
       },
     },
     { upsert: true }
@@ -152,7 +159,8 @@ async function closeRotatingAbsences(
   employee: any,
   schedule: any,
   tolerance: number,
-  now: Date
+  now: Date,
+  employeeLeaves?: LeaveInfo[]
 ): Promise<number> {
   if (!schedule.rotatingCycleStart || !schedule.rotatingWorkHours || !schedule.rotatingEntryTime) return 0;
   const shiftedNow = brtNow(now).getTime();
@@ -172,20 +180,26 @@ async function closeRotatingAbsences(
 
     const startDate = new Date(dutyStart);
     const endDate = new Date(dutyEnd);
+    const dutyDateISO = startDate.toISOString().slice(0, 10);
+    const leave = leaveOnDate(employeeLeaves, dutyDateISO);
     const created_ = await upsertEmployeeAbsence(employee, schedule, {
-      date: startDate.toISOString().slice(0, 10),
+      date: dutyDateISO,
       dayKey: DAYS_EN[startDate.getUTCDay()],
       shift: 'plantao',
       expectedEntryTime: `${String(startDate.getUTCHours()).padStart(2, '0')}:${String(startDate.getUTCMinutes()).padStart(2, '0')}`,
       expectedExitTime: `${String(endDate.getUTCHours()).padStart(2, '0')}:${String(endDate.getUTCMinutes()).padStart(2, '0')}`,
       expectedMinutes: schedule.rotatingWorkHours * 60,
-    });
+    }, leave);
     if (created_) created++;
   }
   return created;
 }
 
-async function closeEmployeeAbsences(closedDays: ClosedDays, now = new Date()): Promise<number> {
+async function closeEmployeeAbsences(
+  closedDays: ClosedDays,
+  leaves: Map<string, LeaveInfo[]>,
+  now = new Date()
+): Promise<number> {
   const employees = await Employee.find({ isActive: true, workSchedule: { $exists: true } }).lean() as any[];
 
   let created = 0;
@@ -193,9 +207,10 @@ async function closeEmployeeAbsences(closedDays: ClosedDays, now = new Date()): 
     const schedule = employee.workSchedule;
     if (!schedule) continue;
     const tolerance = schedule.toleranceMinutes ?? 10;
+    const employeeLeaves = leaves.get(`${employee.schoolId}|employee|${String(employee._id)}`);
 
     if (schedule.shiftMode === 'rotating') {
-      created += await closeRotatingAbsences(employee, schedule, tolerance, now);
+      created += await closeRotatingAbsences(employee, schedule, tolerance, now, employeeLeaves);
       continue;
     }
 
@@ -229,14 +244,18 @@ async function closeEmployeeAbsences(closedDays: ClosedDays, now = new Date()): 
         expectedEntryTime: schedule.entryTime,
         expectedExitTime: schedule.exitTime,
         expectedMinutes,
-      });
+      }, leaveOnDate(employeeLeaves, date));
       if (created_) created++;
     }
   }
   return created;
 }
 
-async function closeTeacherAbsences(closedDays: ClosedDays, now = new Date()): Promise<number> {
+async function closeTeacherAbsences(
+  closedDays: ClosedDays,
+  leaves: Map<string, LeaveInfo[]>,
+  now = new Date()
+): Promise<number> {
   const [teacherLinks, schoolLinks] = await Promise.all([
     TeacherPontoLink.find({ isActive: true, isEnabled: { $ne: false } }).lean() as any,
     SchoolPontoLink.find({ isActive: true }).lean() as any,
@@ -319,6 +338,7 @@ async function closeTeacherAbsences(closedDays: ClosedDays, now = new Date()): P
       for (const [teacherId, slots] of slotsByTeacher) {
         const teacherName = teacherNames.get(teacherId);
         if (!teacherName) continue;
+        const teacherLeave = leaveOnDate(leaves.get(`${schoolId}|teacher|${teacherId}`), date);
 
         let attendance = await TeacherAttendance.findOne({ schoolId, teacherId, date });
         if (!attendance) {
@@ -334,7 +354,7 @@ async function closeTeacherAbsences(closedDays: ClosedDays, now = new Date()): P
               const classInfo = classNames.get(String(slot.classId));
               const expired = currentMinutes > timeToMinutes(slot.endTime) + config.graceMinutes;
               if (expired) {
-                markedAbsent++;
+                if (!teacherLeave) markedAbsent++;
                 changed = true;
               }
               return {
@@ -347,7 +367,8 @@ async function closeTeacherAbsences(closedDays: ClosedDays, now = new Date()): P
                 className: classInfo?.name || '',
                 grade: classInfo?.grade || '',
                 isPedagogical: !slot.subjectId,
-                status: expired ? 'absent' : 'pending',
+                status: expired ? (teacherLeave ? 'justified' : 'absent') : 'pending',
+                justification: expired && teacherLeave ? teacherLeave.label : '',
                 markedAt: expired ? new Date() : undefined,
               };
             }),
@@ -360,9 +381,10 @@ async function closeTeacherAbsences(closedDays: ClosedDays, now = new Date()): P
             if (classRecord.status === 'pending'
               && !classRecord.entryTime
               && currentMinutes > timeToMinutes(classRecord.endTime) + config.graceMinutes) {
-              classRecord.status = 'absent';
+              classRecord.status = teacherLeave ? 'justified' : 'absent';
+              if (teacherLeave) classRecord.justification = teacherLeave.label;
               classRecord.markedAt = new Date();
-              markedAbsent++;
+              if (!teacherLeave) markedAbsent++;
               changed = true;
             }
           }
@@ -377,9 +399,12 @@ async function closeTeacherAbsences(closedDays: ClosedDays, now = new Date()): P
 
 export async function processAutomaticAbsences(now = new Date()) {
   const closedDays = await loadClosedDays(now);
+  const newest = dateContextAt(0, now).date;
+  const oldest = dateContextAt(RETRO_DAYS, now).date;
+  const leaves = await loadLeavesForWindow(oldest, newest);
   const [employeeAbsences, teacherAbsences] = await Promise.all([
-    closeEmployeeAbsences(closedDays, now),
-    closeTeacherAbsences(closedDays, now),
+    closeEmployeeAbsences(closedDays, leaves, now),
+    closeTeacherAbsences(closedDays, leaves, now),
   ]);
   return { employeeAbsences, teacherAbsences };
 }

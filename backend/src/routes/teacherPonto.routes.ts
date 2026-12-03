@@ -19,6 +19,7 @@ import User from '../models/User';
 import { auth, AuthRequest, schoolAdminOnly } from '../middleware/auth';
 import { sendPontoNotificationEmail } from '../services/email.service';
 import { getAttendanceLocation, validateAttendanceLocation } from '../services/attendance-location.service';
+import { getLeaveForDate } from '../services/attendance-leave.service';
 import {
   validateAttendancePhoto,
   verifyAttendanceDevice,
@@ -473,7 +474,9 @@ router.post('/teacher-public/:token/teacher-schedule', async (req, res) => {
     }
 
     // Auto-absence: aulas cujo endTime + graceMinutes já passou e não tem entryTime
+    // (se houver atestado registrado para hoje, a aula é justificada, não falta)
     if (attendance) {
+      const leaveToday = await getLeaveForDate(link.schoolId, 'teacher', String(teacherId), today);
       let changed = false;
       for (const cls of (attendance as any).classes) {
         if (
@@ -482,7 +485,8 @@ router.post('/teacher-public/:token/teacher-schedule', async (req, res) => {
           cls.endTime &&
           toMin(now) > toMin(cls.endTime) + graceMinutes
         ) {
-          cls.status = 'absent';
+          cls.status = leaveToday ? 'justified' : 'absent';
+          if (leaveToday) cls.justification = leaveToday.label;
           cls.markedAt = new Date();
           changed = true;
         }

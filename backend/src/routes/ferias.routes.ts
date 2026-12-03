@@ -2,6 +2,7 @@ import express from 'express';
 import mongoose from 'mongoose';
 import Ferias from '../models/Ferias';
 import { auth, AuthRequest, stripTenantKeys } from '../middleware/auth';
+import { syncFeriasToAttendance } from '../services/attendance-leave.service';
 
 const router = express.Router();
 
@@ -44,6 +45,8 @@ router.post('/', auth, async (req: AuthRequest, res) => {
     const schoolId = req.user!.schoolId || req.user!.id;
     const ferias = new Ferias({ ...req.body, schoolId });
     await ferias.save();
+    // Registrar automaticamente "Férias" nos dias de gozo já ocorridos no ponto
+    syncFeriasToAttendance(ferias.toObject()).catch(() => {});
     res.status(201).json(ferias);
   } catch (err: any) {
     res.status(500).json({ message: err.message });
@@ -61,6 +64,7 @@ router.put('/:id', auth, async (req: AuthRequest, res) => {
       { new: true, runValidators: true }
     );
     if (!ferias) return res.status(404).json({ message: 'Registro não encontrado.' });
+    syncFeriasToAttendance(ferias.toObject()).catch(() => {});
     res.json(ferias);
   } catch (err: any) {
     res.status(500).json({ message: err.message });

@@ -15,8 +15,23 @@ import Schedule from '../models/Schedule';
 import GeneratedTimetable from '../models/GeneratedTimetable';
 import TeacherAttendance from '../models/TeacherAttendance';
 import ClassPayment from '../models/ClassPayment';
+import TeacherPontoLink from '../models/TeacherPontoLink';
 
 const router = express.Router();
+
+// Carrega apenas os horários do quadro VIGENTE da escola.
+// Prioridade: activeTimetableId configurado no ponto de professores;
+// senão, o scheduleId do horário gerado mais recente.
+async function getActiveTimetables(schoolId: string) {
+  const pontoConfig = await TeacherPontoLink.findOne({ schoolId, isActive: true })
+    .select('activeTimetableId').lean() as any;
+  const all = await GeneratedTimetable.find({ $or: [{ school: schoolId }, { userId: schoolId }] })
+    .sort({ createdAt: -1 });
+  const activeScheduleId = pontoConfig?.activeTimetableId || (all[0] as any)?.scheduleId;
+  if (!activeScheduleId) return all;
+  const filtered = all.filter((t: any) => String(t.scheduleId) === String(activeScheduleId));
+  return filtered.length > 0 ? filtered : all;
+}
 
 // GET /api/teacher-frequency-report/workload/:teacherId
 // Calcular carga horária prevista de um professor baseado no calendário letivo
@@ -49,8 +64,8 @@ router.get('/workload/:teacherId', auth, async (req: AuthRequest, res) => {
       dayType: { $in: ['regular', 'saturday'] }
     });
 
-    // Buscar horários gerados (campo é 'school', não 'schoolId')
-    const timetables = await GeneratedTimetable.find({ school: schoolId });
+    // Buscar apenas os horários do quadro vigente
+    const timetables = await getActiveTimetables(schoolId);
 
     // Pré-carregar disciplinas e turmas (Subject tem schoolId, Class tem userId)
     const timetableClassIds = [...new Set(timetables.map((t: any) => t.classId?.toString()).filter(Boolean))];
@@ -180,8 +195,8 @@ router.get('/deficit-surplus', auth, async (req: AuthRequest, res) => {
       dayType: { $in: ['regular', 'saturday'] }
     });
 
-    // Buscar horários gerados (campo é 'school', não 'schoolId')
-    const timetables = await GeneratedTimetable.find({ school: schoolId });
+    // Buscar apenas os horários do quadro VIGENTE (mesma regra do ponto eletrônico)
+    const timetables = await getActiveTimetables(schoolId);
 
     // Pré-carregar todas as disciplinas e turmas para evitar N+1 queries
     // Subject tem schoolId, Class tem userId - usar IDs dos horários para carregar
@@ -247,6 +262,7 @@ router.get('/deficit-surplus', auth, async (req: AuthRequest, res) => {
       let totalGiven = 0;
       let totalFuturePredicted = 0; // aulas de dias futuros — excluídas do déficit real
       let totalPaidAbsences = 0; // ausências abatidas por pagamento/reposição
+      let totalJustified = 0; // aulas abonadas (atestado) — não contam como déficit
 
       // Rastrear pares subjectId+classId já processados via TeacherSubject
       const processedPairs = new Set<string>();
@@ -280,6 +296,7 @@ router.get('/deficit-surplus', auth, async (req: AuthRequest, res) => {
         // CONTAR AULAS PREVISTAS e DADAS por disciplina/turma dia a dia
         let predicted = 0;
         let given = 0;
+        let justified = 0; // aulas abonadas por atestado
         let paidAbsencesCount = 0; // contador de ausências abatidas por pagamento
         const absenceDates: any[] = [];
         const absenceDateSet = new Set<string>();
@@ -316,8 +333,14 @@ router.get('/deficit-surplus', auth, async (req: AuthRequest, res) => {
                 cls.classId === classId
               ).length;
               given += classesPresent;
+              const classesJustified = record.classes.filter((cls: any) =>
+                cls.status === 'justified' &&
+                cls.subjectId === subjectId &&
+                cls.classId === classId
+              ).length;
+              justified += classesJustified;
 
-              if (classesPresent < scheduledInDay) {
+              if (classesPresent + classesJustified < scheduledInDay) {
                 const absentEntries = (record.classes as any[]).filter((c: any) =>
                   c.status === 'absent' && c.subjectId === subjectId && c.classId === classId
                 );
@@ -377,12 +400,14 @@ router.get('/deficit-surplus', auth, async (req: AuthRequest, res) => {
         futureDates.sort((a: any, b: any) => a.date.localeCompare(b.date));
         // Déficit real = apenas dias passados (dias futuros ainda não ocorreram)
         const futurePred = futureDates.reduce((sum: number, fd: any) => sum + fd.periodsCount, 0);
-        const pastPredicted = predicted - futurePred;
+        // Aulas justificadas (atestado) são abonadas: saem da base de cálculo
+        const pastPredicted = predicted - futurePred - justified;
         const deficit = pastPredicted > given ? pastPredicted - given : 0;
         const surplus = given > pastPredicted ? given - pastPredicted : 0;
 
         totalPredicted += predicted;
         totalGiven += given;
+        totalJustified += justified;
         totalFuturePredicted += futurePred;
         totalPaidAbsences += paidAbsencesCount;
 
@@ -393,6 +418,7 @@ router.get('/deficit-surplus', auth, async (req: AuthRequest, res) => {
           className: (classObj as any).name,
           predictedClasses: predicted,
           givenClasses: given,
+          justifiedClasses: justified,
           paidAbsencesCount,
           deficit,
           surplus,
@@ -414,6 +440,7 @@ router.get('/deficit-surplus', auth, async (req: AuthRequest, res) => {
           // Contar aulas dadas/previstas dia a dia (mesma lógica)
           let given = 0;
           let predicted = 0;
+          let justifiedFb = 0;
           let paidAbsencesCountFb = 0;
           const absenceDatesFallback: any[] = [];
           const absenceDateSetFb = new Set<string>();
@@ -449,8 +476,14 @@ router.get('/deficit-surplus', auth, async (req: AuthRequest, res) => {
                   c.classId === cls.classId
                 ).length;
                 given += presentCount;
+                const justifiedCount = dayRecord.classes.filter((c: any) =>
+                  c.status === 'justified' &&
+                  c.subjectId === cls.subjectId &&
+                  c.classId === cls.classId
+                ).length;
+                justifiedFb += justifiedCount;
 
-                if (presentCount < scheduledInDay) {
+                if (presentCount + justifiedCount < scheduledInDay) {
                   const absentEntries = (dayRecord.classes as any[]).filter((c: any) =>
                     c.status === 'absent' && c.subjectId === cls.subjectId && c.classId === cls.classId
                   );
@@ -506,11 +539,13 @@ router.get('/deficit-surplus', auth, async (req: AuthRequest, res) => {
           absenceDatesFallback.sort((a, b) => a.date.localeCompare(b.date));
           futureDatesFallback.sort((a: any, b: any) => a.date.localeCompare(b.date));
           const futurePredFb = futureDatesFallback.reduce((sum: number, fd: any) => sum + fd.periodsCount, 0);
-          const pastPredictedFb = predicted - futurePredFb;
+          // Aulas justificadas (atestado) são abonadas: saem da base de cálculo
+          const pastPredictedFb = predicted - futurePredFb - justifiedFb;
           const deficit = pastPredictedFb > given ? pastPredictedFb - given : 0;
           const surplus = given > pastPredictedFb ? given - pastPredictedFb : 0;
           totalPredicted += predicted;
           totalGiven += given;
+          totalJustified += justifiedFb;
           totalFuturePredicted += futurePredFb;
           totalPaidAbsences += paidAbsencesCountFb;
 
@@ -521,6 +556,7 @@ router.get('/deficit-surplus', auth, async (req: AuthRequest, res) => {
             className: cls.className || (classMap.get(cls.classId) as any)?.name || 'Turma',
             predictedClasses: predicted,
             givenClasses: given,
+            justifiedClasses: justifiedFb,
             paidAbsencesCount: paidAbsencesCountFb,
             deficit,
             surplus,
@@ -530,7 +566,7 @@ router.get('/deficit-surplus', auth, async (req: AuthRequest, res) => {
         }
       }
 
-      const totalPastPredicted = totalPredicted - totalFuturePredicted;
+      const totalPastPredicted = totalPredicted - totalFuturePredicted - totalJustified;
       const totalDeficit = totalPastPredicted > totalGiven ? totalPastPredicted - totalGiven : 0;
       const totalSurplus = totalGiven > totalPastPredicted ? totalGiven - totalPastPredicted : 0;
       const electronicClassRecords = attendanceRecords.flatMap((record: any) =>
@@ -566,6 +602,7 @@ router.get('/deficit-surplus', auth, async (req: AuthRequest, res) => {
           weeklyWorkload: (teacher as any).weeklyWorkload || 0,
           totalPredictedClasses: totalPredicted,
           totalGivenClasses: totalGiven,
+          totalJustifiedClasses: totalJustified,
           totalDeficit,
           totalSurplus,
           totalPaidAbsences,

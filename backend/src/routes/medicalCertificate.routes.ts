@@ -7,6 +7,9 @@ import Teacher from '../models/Teacher';
 import {
   CertificateValidationError, certificatePeriod, cid10Catalog, dateOnly, integer, normalizeCids, text,
 } from '../utils/medicalCertificate';
+import {
+  notifyCertificateDebt, syncCertificateToAttendance,
+} from '../services/attendance-leave.service';
 
 const router = Router();
 type Action = 'read' | 'create' | 'update' | 'delete';
@@ -115,9 +118,13 @@ async function payload(req: AuthRequest) {
 router.post('/', authorize('create'), async (req: AuthRequest, res, next) => {
   try {
     const data = await payload(req);
-    res.status(201).json(await MedicalCertificate.create({
+    const created = await MedicalCertificate.create({
       ...data, schoolId: schoolId(req), createdBy: req.user!.id,
-    }));
+    });
+    // Justificar os dias do afastamento no ponto e alertar reposição pendente
+    syncCertificateToAttendance(created.toObject()).catch(() => {});
+    notifyCertificateDebt(created.toObject()).catch(() => {});
+    res.status(201).json(created);
   } catch (error) { next(error); }
 });
 
@@ -129,6 +136,8 @@ router.put('/:id', authorize('update'), async (req: AuthRequest, res, next) => {
       { _id: req.params.id, schoolId: schoolId(req) }, { $set: data }, { new: true, runValidators: true },
     );
     if (!result) return res.status(404).json({ message: 'Atestado não encontrado.' });
+    syncCertificateToAttendance(result.toObject()).catch(() => {});
+    notifyCertificateDebt(result.toObject()).catch(() => {});
     res.json(result);
   } catch (error) { next(error); }
 });
