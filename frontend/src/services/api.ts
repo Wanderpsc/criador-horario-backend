@@ -18,6 +18,11 @@ api.interceptors.request.use((config) => {
   if (authStorage) {
     try {
       const { state } = JSON.parse(authStorage);
+      // Injeta o ano letivo selecionado em todos os GETs (igual ao lib/axios),
+      // para que a troca de ano no painel alcance todas as páginas.
+      if (config.method === 'get' && state?.schoolYear) {
+        config.params = { schoolYear: state.schoolYear, ...config.params };
+      }
       if (state?.token) {
         config.headers.Authorization = `Bearer ${state.token}`;
         console.log('✅ [API] Token adicionado ao header');

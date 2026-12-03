@@ -110,6 +110,40 @@ export const printHeaderCss = `
     font-size: 9pt;
     color: #6b7280;
   }
+
+  /* ── Qualidade de impressão (todas as páginas que usam este cabeçalho) ──
+     - Cores saem no papel iguais às da tela (print-color-adjust)
+     - Linhas de tabela não quebram no meio entre páginas
+     - Cabeçalho de tabela repete em cada página
+     - Evita quebra de linha indevida em células curtas                    */
+  * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+  @page {
+    margin: 10mm 8mm;
+  }
+  table {
+    border-collapse: collapse;
+    width: 100%;
+  }
+  thead {
+    display: table-header-group;
+  }
+  tr, td, th {
+    page-break-inside: avoid;
+  }
+  td, th {
+    overflow-wrap: normal;
+    word-break: keep-all;
+    hyphens: none;
+  }
+  h1, h2, h3 {
+    page-break-after: avoid;
+  }
+  .print-header-institutional {
+    page-break-inside: avoid;
+  }
 `;
 
 export const printFooterCss = `

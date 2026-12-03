@@ -21,6 +21,11 @@ function detectPlatform(): 'ios' | 'android' | 'desktop' {
   return 'desktop';
 }
 
+// Celulares Xiaomi/Redmi/POCO (MIUI) bloqueiam atalhos por padrão
+function isXiaomi(): boolean {
+  return /MIUI|Xiaomi|Redmi|POCO|HyperOS/i.test(navigator.userAgent);
+}
+
 function isInStandaloneMode(): boolean {
   return (
     window.matchMedia('(display-mode: standalone)').matches ||
@@ -227,11 +232,33 @@ export default function AddToHomeScreen({ label, context = 'attendance' }: Props
                 <p className="text-xs text-gray-500 text-center">
                   Depois disso, feche o Safari e abra o {protectedResource} pelo novo ícone na tela inicial.
                 </p>
+                <div className="rounded-xl bg-blue-50 p-3 text-xs text-blue-900">
+                  <strong>Está usando o Chrome no iPhone?</strong> Também funciona: toque em
+                  <strong> Compartilhar</strong> (quadrado com seta, ao lado da barra de endereço)
+                  e depois em <strong>"Adicionar à Tela de Início"</strong>. Se a opção não aparecer,
+                  abra este mesmo link no <strong>Safari</strong>.
+                </div>
               </div>
             )}
 
             {platform === 'android' && (
               <div className="space-y-3">
+                {isXiaomi() && (
+                  <div className="rounded-xl bg-orange-50 border border-orange-200 p-3 text-xs text-orange-900 space-y-1">
+                    <p><strong>📱 Celular Xiaomi / Redmi / POCO?</strong></p>
+                    <p>
+                      O sistema do celular (MIUI/HyperOS) <strong>bloqueia atalhos por padrão</strong>.
+                      Se o ícone não aparecer após a instalação, libere a permissão:
+                    </p>
+                    <p className="pl-2">
+                      1. Abra <strong>Configurações → Aplicativos → Gerenciar aplicativos → Chrome</strong><br />
+                      2. Toque em <strong>Outras permissões</strong><br />
+                      3. Ative <strong>"Atalhos na tela inicial"</strong><br />
+                      4. Volte aqui e toque em <strong>Instalar</strong> de novo
+                    </p>
+                    <p>Use o <strong>Chrome</strong> (não o Navegador Mi) para instalar.</p>
+                  </div>
+                )}
                 <p className="text-sm font-semibold text-gray-700 text-center">
                   No Android (Chrome):
                 </p>
