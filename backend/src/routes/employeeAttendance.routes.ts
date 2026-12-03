@@ -516,7 +516,7 @@ router.get('/init-day', auth, async (req: AuthRequest, res) => {
         const diffHours          = (targetMs - cycleStart.getTime()) / 3_600_000;
         const posInCycle         = ((diffHours % cycleTotalHours) + cycleTotalHours) % cycleTotalHours;
         const isWorkDay          = posInCycle < cycleHours;
-        autoStatus = isWorkDay ? 'absent' : 'holiday';
+        autoStatus = 'absent';  // fica "Falta" até o ponto ser batido, mesmo em folga do ciclo
         sched = {
           shift: 'plantao',
           shiftMode: 'rotating',
@@ -537,9 +537,11 @@ router.get('/init-day', auth, async (req: AuthRequest, res) => {
         };
       } else {
         // Escala Fixa (usa a escala efetiva do dia — horários por dia, se houver)
-        const hasWorkToday = hasWorkTodayFixed;
-        // Folga (dia não trabalhado da escala) e feriado/recesso não contam como falta
-        autoStatus = (!hasWorkToday || schoolDay) ? 'holiday' : 'absent';
+        // Em feriado/recesso não há horário previsto (não gera déficit de horas)
+        const hasWorkToday = hasWorkTodayFixed && !schoolDay;
+        // Fica "Falta" até o ponto ser batido, mesmo em folga/feriado
+        // (o administrador pode marcar Feriado/Folga manualmente)
+        autoStatus = 'absent';
         sched = {
           shift: emp.jornadaTrabalho?.toLowerCase().includes('manhã') ? 'manha' :
                  emp.jornadaTrabalho?.toLowerCase().includes('tarde') ? 'tarde' :
@@ -587,9 +589,12 @@ router.get('/init-day', auth, async (req: AuthRequest, res) => {
             expectedEntryTime3: sched.expectedEntryTime3,
             expectedExitTime3: sched.expectedExitTime3,
           };
-          // Falta/folga automática acompanha a escala vigente; não mexe em status
-          // lançados manualmente (presente, atestado, férias, justificado etc.)
-          const newStatus = (row.status === 'absent' || row.status === 'holiday') ? autoStatus : row.status;
+          // Fica "Falta" até o ponto ser batido: só ajusta status criado pelo
+          // sistema; não mexe em status lançados manualmente (presente, atestado,
+          // férias, Feriado/Folga marcados pelo administrador etc.)
+          const autoManaged = (row.status === 'absent' || row.status === 'holiday')
+            && (row.markedById === 'system' || !row.markedById);
+          const newStatus = autoManaged ? autoStatus : row.status;
           const changed = newStatus !== row.status
             || Object.keys(persistable).some(k => String(persistable[k] ?? '') !== String(row[k] ?? ''));
           if (changed) {
@@ -653,7 +658,7 @@ router.get('/init-day', auth, async (req: AuthRequest, res) => {
         await EmployeeAttendance.bulkWrite(absentRows.map((row: any) => {
           const derived = calcDerived(row);
           const expectedMinutes = row.shiftMode === 'rotating'
-            ? (row.rotatingWorkHours || 0) * 60
+            ? (row.isRotatingWorkDay ? (row.rotatingWorkHours || 0) * 60 : 0)
             : derived.expectedMinutes;
           return {
             updateOne: {
