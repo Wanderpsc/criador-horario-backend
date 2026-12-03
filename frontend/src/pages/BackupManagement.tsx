@@ -150,6 +150,50 @@ const BackupManagement: React.FC = () => {
     }
   };
 
+  // ── Backup completo com download (confiável, não depende do disco do servidor)
+  const [schools, setSchools] = useState<{ _id: string; schoolName?: string; name?: string }[]>([]);
+  const [selectedSchoolId, setSelectedSchoolId] = useState('');
+  const [includePhotos, setIncludePhotos] = useState(false);
+  const [downloadingFull, setDownloadingFull] = useState(false);
+
+  useEffect(() => {
+    api.get('/admin/schools')
+      .then(res => {
+        const list = res.data?.data || res.data?.schools || res.data || [];
+        setSchools(Array.isArray(list) ? list : []);
+      })
+      .catch(() => {});
+  }, []);
+
+  const handleFullDownload = async () => {
+    setDownloadingFull(true);
+    try {
+      const res = await api.get('/backups/full-download', {
+        responseType: 'blob',
+        params: {
+          ...(selectedSchoolId ? { clientId: selectedSchoolId } : {}),
+          includePhotos: includePhotos ? 'true' : 'false',
+        },
+      });
+      const disposition = res.headers['content-disposition'] || '';
+      const match = disposition.match(/filename="?([^";]+)"?/);
+      const fileName = match?.[1] || `backup-completo-${new Date().toISOString().slice(0, 10)}.json`;
+      const url = URL.createObjectURL(res.data);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = fileName;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+      toast.success('Backup completo baixado com sucesso!');
+    } catch (error: any) {
+      toast.error(error.response?.data?.message || 'Erro ao baixar backup completo');
+    } finally {
+      setDownloadingFull(false);
+    }
+  };
+
   const handleCreateManual = async () => {
     try {
       setActionLoading('manual');
@@ -342,6 +386,44 @@ const BackupManagement: React.FC = () => {
           >
             <RefreshCw className="h-4 w-4" />
             Atualizar
+          </button>
+        </div>
+      </div>
+
+      {/* Backup Completo — download direto */}
+      <div className="bg-white rounded-xl shadow-lg p-6 border-l-4 border-emerald-500">
+        <div className="flex items-center gap-3 mb-3">
+          <Download className="h-6 w-6 text-emerald-600" />
+          <h2 className="text-lg font-bold text-gray-800">Backup Completo — Baixar Agora (JSON)</h2>
+        </div>
+        <p className="text-sm text-gray-500 mb-4">
+          Gera na hora um arquivo com <strong>todos os dados da escola</strong> (horários, professores,
+          funcionários, ponto eletrônico, atestados, férias, calendário, pagamentos de aulas etc.)
+          e baixa direto para o seu computador. É o backup manual confiável: não depende do disco
+          do servidor, que é apagado a cada atualização.
+        </p>
+        <div className="flex flex-wrap items-center gap-3">
+          <select
+            value={selectedSchoolId}
+            onChange={e => setSelectedSchoolId(e.target.value)}
+            className="border border-gray-300 rounded-lg px-3 py-2 text-sm min-w-[260px]"
+          >
+            <option value="">Selecione a escola...</option>
+            {schools.map(s => (
+              <option key={s._id} value={s._id}>{s.schoolName || s.name}</option>
+            ))}
+          </select>
+          <label className="flex items-center gap-2 text-sm text-gray-600 cursor-pointer">
+            <input type="checkbox" checked={includePhotos} onChange={e => setIncludePhotos(e.target.checked)} />
+            Incluir fotos do ponto (arquivo bem maior)
+          </label>
+          <button
+            onClick={handleFullDownload}
+            disabled={downloadingFull || !selectedSchoolId}
+            className="bg-emerald-600 hover:bg-emerald-700 text-white px-5 py-2 rounded-lg font-bold disabled:opacity-50 flex items-center gap-2"
+          >
+            {downloadingFull ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
+            {downloadingFull ? 'Gerando...' : 'Baixar Backup Completo'}
           </button>
         </div>
       </div>

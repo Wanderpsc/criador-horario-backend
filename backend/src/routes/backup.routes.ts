@@ -8,6 +8,7 @@ import express from 'express';
 import { auth as requireAuth, isPlatformAdmin } from '../middleware/auth';
 import { AutoBackupService } from '../services/auto-backup.service';
 import Backup from '../models/Backup';
+import mongoose from 'mongoose';
 
 const router = express.Router();
 
@@ -68,6 +69,105 @@ router.get('/statistics', requireAuth, async (req: any, res: any) => {
       message: 'Erro ao obter estatísticas',
       error: error.message,
     });
+  }
+});
+
+/**
+ * GET /backups/full-download
+ * Baixa um backup COMPLETO (JSON) de todos os dados da escola, direto para o
+ * computador de quem solicitou. Não depende do disco do servidor (que é
+ * apagado a cada deploy no Render) — é o backup manual confiável.
+ * - Cliente (escola): baixa os próprios dados.
+ * - Admin da plataforma: pode informar ?clientId=<id da escola>.
+ * - ?includePhotos=true inclui as fotos do ponto (arquivo fica bem maior).
+ */
+router.get('/full-download', requireAuth, async (req: any, res: any) => {
+  try {
+    let targetId = req.user.schoolId || req.user.id;
+    if (isPlatformAdmin(req.user) && req.query.clientId) {
+      targetId = String(req.query.clientId);
+    }
+    const includePhotos = req.query.includePhotos === 'true';
+
+    const db = mongoose.connection.db;
+    if (!db) return res.status(500).json({ success: false, message: 'Banco indisponível.' });
+
+    // Todas as coleções com dados da escola (ponto, RH, horários, calendário…)
+    const collectionsToBackup = [
+      'users', 'teachers', 'subjects', 'grades', 'classes', 'schedules',
+      'timetables', 'generatedtimetables', 'teachersubjects', 'schooldays',
+      'makeupsaturdays', 'saturdaymakeups', 'emergencyschedules',
+      'teacherdebtrecords', 'teacherattendances', 'classpayments',
+      'employees', 'employeeattendances', 'employeedocuments',
+      'medicalcertificates', 'ferias', 'epicontrols',
+      'attendancelinks', 'schoolpontolinks', 'teacherpontolinks',
+      'substitutelinks', 'employeeinvitelinks', 'messages', 'notifications',
+      'teacherpayments', 'paneltickers',
+    ];
+    // Campos sensíveis/pesados que nunca vão no arquivo
+    const excludeProjection: Record<string, 0> = {
+      password: 0,
+      deviceSecretHash: 0,
+      enrollmentTokenHash: 0,
+      resetPasswordToken: 0,
+    };
+    if (!includePhotos) {
+      Object.assign(excludeProjection, {
+        photoData: 0,
+        'punches.photoData': 0,
+        'classes.photoData': 0,
+        schoolEntryPhotoData: 0,
+        schoolExitPhotoData: 0,
+      });
+    }
+
+    const dump: any = {
+      system: 'EduSync-PRO',
+      exportedAt: new Date().toISOString(),
+      schoolId: String(targetId),
+      includePhotos,
+      collections: {} as Record<string, any[]>,
+    };
+
+    let totalDocs = 0;
+    for (const name of collectionsToBackup) {
+      try {
+        const exists = await db.listCollections({ name }).hasNext();
+        if (!exists) continue;
+        const query = name === 'users'
+          ? { _id: new mongoose.Types.ObjectId(String(targetId)) }
+          : {
+              $or: [
+                { userId: String(targetId) },
+                { schoolId: String(targetId) },
+                { school: String(targetId) },
+              ],
+            };
+        const docs = await db.collection(name)
+          .find(query, { projection: excludeProjection })
+          .toArray();
+        if (docs.length > 0) {
+          dump.collections[name] = docs;
+          totalDocs += docs.length;
+        }
+      } catch (colError) {
+        console.warn(`[Backup] Erro ao exportar ${name}:`, colError);
+      }
+    }
+    dump.totalDocuments = totalDocs;
+
+    const school = await (await import('../models/User')).default
+      .findById(targetId).select('schoolName name').lean() as any;
+    const safeName = String(school?.schoolName || school?.name || 'escola')
+      .normalize('NFD').replace(/[^\w\s-]/g, '').replace(/\s+/g, '_');
+    const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="backup-completo-${safeName}-${stamp}.json"`);
+    res.send(JSON.stringify(dump));
+  } catch (error: any) {
+    console.error('[Backup Routes] Erro no backup completo:', error);
+    res.status(500).json({ success: false, message: 'Erro ao gerar backup completo', error: error.message });
   }
 });
 

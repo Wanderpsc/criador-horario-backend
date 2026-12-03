@@ -90,12 +90,15 @@ export class AutoBackupService {
 
       const userId = backup.userId.toString();
 
-      // Lista de coleções a serem backupeadas
+      // Lista de coleções a serem backupeadas (inclui ponto, RH e funcionários)
       const collectionsToBackup = [
         'users', 'classes', 'grades', 'subjects', 'teachers', 
         'schedules', 'timetables', 'generatedtimetables', 
         'makeupsaturdays', 'teachersubjects', 'schooldays',
-        'saturdaymakeups', 'emergencyschedules', 'teacherdebtrecords'
+        'saturdaymakeups', 'emergencyschedules', 'teacherdebtrecords',
+        'teacherattendances', 'classpayments', 'employees',
+        'employeeattendances', 'employeedocuments', 'medicalcertificates',
+        'ferias', 'epicontrols', 'teacherpayments',
       ];
 
       let totalDocs = 0;
@@ -109,10 +112,10 @@ export class AutoBackupService {
           
           if (!exists) continue;
 
-          // Filtrar dados apenas do usuário (exceto users)
-          const query = collectionName === 'users' 
+          // Filtrar dados apenas do usuário/escola (exceto users)
+          const query: any = collectionName === 'users' 
             ? { _id: new mongoose.Types.ObjectId(userId) }
-            : { userId: userId };
+            : { $or: [{ userId }, { schoolId: userId }, { school: userId }] };
 
           const documents = await collection.find(query).toArray();
           
@@ -207,8 +210,9 @@ export class AutoBackupService {
             // Para users, deletar apenas o documento do usuário
             await collection.deleteOne({ _id: new mongoose.Types.ObjectId(backup.userId.toString()) });
           } else {
-            // Para outras coleções, deletar todos os documentos do usuário
-            await collection.deleteMany({ userId: backup.userId.toString() });
+            // Para outras coleções, deletar todos os documentos da escola
+            const ownerId = backup.userId.toString();
+            await collection.deleteMany({ $or: [{ userId: ownerId }, { schoolId: ownerId }, { school: ownerId }] });
           }
 
           // Inserir documentos do backup

@@ -1212,6 +1212,44 @@ export default function Settings() {
         </div>
       </div>
 
+      {/* Backup Completo da Escola */}
+      <div className="mt-6 bg-white rounded-lg shadow p-6 border-l-4 border-emerald-500">
+        <div className="flex items-center gap-3 mb-3">
+          <Shield className="w-6 h-6 text-emerald-600" />
+          <h2 className="text-2xl font-bold text-gray-900">Backup dos Dados da Escola</h2>
+        </div>
+        <p className="text-sm text-gray-500 mb-4">
+          Além do backup automático do sistema, você pode baixar agora um arquivo completo com
+          todos os dados da sua escola (horários, professores, funcionários, ponto eletrônico,
+          atestados, férias, calendário e pagamentos). Guarde o arquivo em local seguro.
+        </p>
+        <button
+          onClick={async () => {
+            const toastId = toast.loading('Gerando backup completo...');
+            try {
+              const res = await api.get('/backups/full-download', { responseType: 'blob' });
+              const disposition = res.headers['content-disposition'] || '';
+              const match = disposition.match(/filename="?([^";]+)"?/);
+              const fileName = match?.[1] || `backup-completo-${new Date().toISOString().slice(0, 10)}.json`;
+              const url = URL.createObjectURL(res.data);
+              const link = document.createElement('a');
+              link.href = url;
+              link.download = fileName;
+              document.body.appendChild(link);
+              link.click();
+              link.remove();
+              URL.revokeObjectURL(url);
+              toast.success('Backup baixado com sucesso! Guarde o arquivo em local seguro.', { id: toastId });
+            } catch (error: any) {
+              toast.error(error.response?.data?.message || 'Erro ao gerar o backup.', { id: toastId });
+            }
+          }}
+          className="bg-emerald-600 hover:bg-emerald-700 text-white px-5 py-2.5 rounded-lg font-bold flex items-center gap-2"
+        >
+          💾 Baixar Backup Completo Agora
+        </button>
+      </div>
+
       {/* Cabeçalho de Impressão */}
       <div className="mt-6 bg-white rounded-lg shadow p-6">
         <div className="flex items-center justify-between mb-6">
