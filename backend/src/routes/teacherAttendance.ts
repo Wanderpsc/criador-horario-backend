@@ -1759,7 +1759,16 @@ router.post('/daily-record', auth, async (req: AuthRequest, res) => {
     if (attendance) {
       // Atualizar registro existente
       console.log('   ✏️ Atualizando registro existente');
-      attendance.classes = classes as any;
+      // Preserva aulas já comprovadas pelo ponto eletrônico do professor —
+      // a marcação manual em massa não apaga o registro batido (horário, foto, GPS)
+      const electronicClasses = new Map(
+        (attendance.classes as any[])
+          .filter((cls: any) => cls.markedByElectronicPoint && cls.entryTime)
+          .map((cls: any) => [`${cls.period}-${cls.classId}`, cls.toObject ? cls.toObject() : cls])
+      );
+      attendance.classes = (classes as any[]).map((cls: any) =>
+        electronicClasses.get(`${cls.period}-${cls.classId}`) || cls
+      ) as any;
       attendance.dayOfWeek = dayOfWeek;
       attendance.teacherName = teacherName; // Atualizar nome caso tenha mudado
       await attendance.save();

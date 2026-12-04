@@ -1,4 +1,4 @@
-﻿import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import * as React from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useAuthStore } from '../store/authStore';
@@ -651,6 +651,17 @@ export default function Login() {
     doLogin(email, password);
   };
 
+  // Link de ponto salvo neste aparelho: quem cai no login por engano
+  // (atalho errado ou link cortado) consegue voltar ao ponto com um toque.
+  const savedPontoLink = (() => {
+    try {
+      const destination = localStorage.getItem('ponto.pwaDestination');
+      return destination && destination.startsWith('#/ponto') ? '/' + destination : '';
+    } catch {
+      return '';
+    }
+  })();
+
   return (
     <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-primary-500 to-primary-700 p-4">
       <InstallPWA />
@@ -672,6 +683,20 @@ export default function Login() {
       )}
       
       <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md p-8">
+        {savedPontoLink && (
+          <a
+            href={savedPontoLink}
+            className="mb-6 flex items-center gap-3 rounded-xl border border-blue-200 bg-blue-50 p-4 text-left hover:bg-blue-100"
+          >
+            <Clock className="h-8 w-8 flex-shrink-0 text-blue-600" />
+            <span>
+              <span className="block text-sm font-bold text-blue-900">Veio registrar o ponto?</span>
+              <span className="block text-xs text-blue-700">
+                Este aparelho tem um link de ponto salvo. Toque aqui para abrir o seu ponto — não precisa de senha.
+              </span>
+            </span>
+          </a>
+        )}
         <div className="text-center mb-8">
           <div className="inline-flex items-center justify-center w-16 h-16 bg-primary-100 rounded-full mb-4">
             <LogIn className="text-primary-600" size={32} />

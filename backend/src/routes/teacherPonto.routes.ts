@@ -791,8 +791,10 @@ router.post('/teacher-public/:token/mark', async (req, res) => {
     }
     const cls = (attendance as any).classes[clsIndex];
 
-    // Único toque: registrar presença imediatamente
-    if (cls.entryTime || cls.status === 'present') {
+    // Único toque: registrar presença imediatamente.
+    // Presença lançada manualmente pela administração (sem ponto batido) não
+    // bloqueia o ponto eletrônico — o registro do professor vale por cima.
+    if (cls.entryTime || (cls.status === 'present' && cls.markedByElectronicPoint)) {
       return res.status(409).json({
         message: 'Presença já registrada para este período. Somente a administração pode fazer alterações.',
       });

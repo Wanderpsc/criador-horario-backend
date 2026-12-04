@@ -217,8 +217,15 @@ export default function PontoPublicoTeacher() {
     return 'pending';
   }
 
+  // Presença lançada manualmente pela administração (sem ponto batido):
+  // o professor ainda pode registrar o ponto eletrônico por cima.
+  function isManualPresence(cls: ClassRecord): boolean {
+    return cls.status === 'present' && !cls.markedByElectronicPoint && !cls.entryTime;
+  }
+
   function isEnterable(cls: ClassRecord): boolean {
-    return cls.status !== 'present' && !cls.entryTime;
+    if (cls.entryTime) return false;
+    return cls.status !== 'present' || isManualPresence(cls);
   }
 
   function isScheduledNow(cls: ClassRecord): boolean {
@@ -629,6 +636,11 @@ export default function PontoPublicoTeacher() {
                             <span><Clock className="inline w-3 h-3 mr-0.5" />{cls.startTime}–{cls.endTime}</span>
                             {cls.entryTime && <span className="text-green-600"><LogIn className="inline w-3 h-3 mr-0.5" />{cls.entryTime}</span>}
                           </div>
+                          {isManualPresence(cls) && (
+                            <p className="mt-1 text-[11px] text-amber-700">
+                              Presença lançada pela administração. Registre seu ponto para comprovar com horário.
+                            </p>
+                          )}
                           {cls.requiresReview && (
                             <div className="mt-2 rounded-lg border border-orange-200 bg-orange-50 px-2 py-1.5 text-[11px] text-orange-800">
                               <strong>Com ressalva:</strong> {cls.exceptionReason}

@@ -169,6 +169,55 @@
 </head>
 <body>
   <div id="root"></div>
+  <!-- Recuperação automática: se o app não carregar (cache antigo / arquivos de versão anterior), limpa caches e recarrega uma vez -->
+  <script>
+    (function () {
+      var FLAG = 'swr';
+      function alreadyRecovered() {
+        return new RegExp('(?:\\?|&)' + FLAG + '=1(?:&|$)').test(location.search);
+      }
+      function showFailureMessage() {
+        var root = document.getElementById('root');
+        if (!root || root.firstChild) return;
+        root.innerHTML = '<div style="font-family:sans-serif;max-width:420px;margin:15vh auto;padding:24px;text-align:center;color:#1f2937">' +
+          '<h2 style="margin:0 0 12px">Não foi possível carregar o aplicativo</h2>' +
+          '<p style="margin:0 0 16px;color:#4b5563">Verifique a internet do celular. Se o problema continuar, limpe os dados do navegador e abra o link enviado pela escola novamente.</p>' +
+          '<button onclick="location.reload()" style="background:#2563eb;color:#fff;border:0;border-radius:8px;padding:12px 24px;font-size:16px">Tentar de novo</button></div>';
+      }
+      var recovering = false;
+      function recover() {
+        if (recovering) return;
+        recovering = true;
+        if (alreadyRecovered()) { showFailureMessage(); return; }
+        var tasks = [];
+        if ('serviceWorker' in navigator && navigator.serviceWorker.getRegistrations) {
+          tasks.push(navigator.serviceWorker.getRegistrations().then(function (regs) {
+            return Promise.all(regs.map(function (reg) { return reg.unregister(); }));
+          }).catch(function () {}));
+        }
+        if (window.caches && caches.keys) {
+          tasks.push(caches.keys().then(function (keys) {
+            return Promise.all(keys.map(function (key) { return caches.delete(key); }));
+          }).catch(function () {}));
+        }
+        var reloadWithFlag = function () {
+          var search = location.search ? location.search + '&' + FLAG + '=1' : '?' + FLAG + '=1';
+          location.replace(location.pathname + search + location.hash);
+        };
+        Promise.all(tasks).then(reloadWithFlag, reloadWithFlag);
+      }
+      window.addEventListener('error', function (event) {
+        var el = event.target;
+        if (el && el !== window && el.tagName && (el.tagName === 'SCRIPT' || (el.tagName === 'LINK' && el.rel === 'stylesheet'))) recover();
+      }, true);
+      window.addEventListener('load', function () {
+        setTimeout(function () {
+          var root = document.getElementById('root');
+          if (root && !root.firstChild) recover();
+        }, 15000);
+      });
+    }());
+  </script>
   <script type="module" src="/src/main.tsx"></script>
 </body>
 </html>
