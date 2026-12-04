@@ -24,6 +24,11 @@ import {
   validateAttendancePhoto,
   verifyAttendanceDevice,
 } from '../services/attendance-device.service';
+import {
+  getSpecialSchedule,
+  applySpecialPeriods,
+  syncAttendanceClassesWithSpecial,
+} from '../services/special-schedule.service';
 
 const router = express.Router();
 
@@ -42,9 +47,17 @@ const DAYS_PT: Record<string, string> = {
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-function resolvePontoEmail(registeredEmail: unknown, providedEmail: unknown) {
+function resolvePontoEmail(
+  registeredEmail: unknown,
+  providedEmail: unknown,
+  options: { optional?: boolean } = {}
+) {
   const registered = String(registeredEmail || '').trim().toLowerCase();
   const provided = String(providedEmail || '').trim().toLowerCase();
+  // E-mail opcional (ponto de sala de aula): sem e-mail informado, segue sem confirmação
+  if (!provided && options.optional) {
+    return { email: '' };
+  }
   if (!provided || !EMAIL_PATTERN.test(provided)) {
     return {
       error: {
@@ -451,10 +464,18 @@ router.post('/teacher-public/:token/teacher-schedule', async (req, res) => {
     const { effectiveDayKey, isMakeupSaturday, followWeekday } = await getEffectiveDayKey(link.schoolId, today, dayKey);
 
     // Slots do horário gerado (filtrado pelo timetable ativo se configurado)
-    const slots = await getTeacherSlotsForDay(link.schoolId, teacherId, effectiveDayKey, link.activeTimetableId || undefined);
+    // + horário especial do dia (aulas reduzidas), se cadastrado no calendário
+    const specialSchedule = await getSpecialSchedule(link.schoolId, today);
+    const slots = applySpecialPeriods(
+      await getTeacherSlotsForDay(link.schoolId, teacherId, effectiveDayKey, link.activeTimetableId || undefined),
+      specialSchedule
+    );
 
     // Buscar ou criar registro de frequência do dia
     let attendance = await TeacherAttendance.findOne({ teacherId, schoolId: link.schoolId, date: today });
+    if (attendance && syncAttendanceClassesWithSpecial((attendance as any).classes, specialSchedule)) {
+      await attendance.save();
+    }
 
     if (!attendance && slots.length > 0) {
       // Inicializar com todas as aulas como pending
@@ -517,6 +538,7 @@ router.post('/teacher-public/:token/teacher-schedule', async (req, res) => {
       attendance: attendance ? attendance.toObject() : null,
       schoolDayStart: (link as any).schoolDayStart || '07:00',
       schoolDayEnd: (link as any).schoolDayEnd || '',
+      specialScheduleReason: specialSchedule?.reason || '',
     });
   } catch (err: any) {
     console.error('[teacher-ponto] teacher-schedule error:', err);
@@ -569,24 +591,36 @@ router.post('/teacher-public/:token/school-presence', async (req, res) => {
     const dayKey = todayDayKey();
     const now = nowHHmm();
     const { effectiveDayKey } = await getEffectiveDayKey(link.schoolId, today, dayKey);
-    const slots = await getTeacherSlotsForDay(
-      link.schoolId,
-      teacherId,
-      effectiveDayKey,
-      link.activeTimetableId || undefined
+    const specialSchedule = await getSpecialSchedule(link.schoolId, today);
+    const slots = applySpecialPeriods(
+      await getTeacherSlotsForDay(
+        link.schoolId,
+        teacherId,
+        effectiveDayKey,
+        link.activeTimetableId || undefined
+      ),
+      specialSchedule
     );
     // Janela de permanência na escola: abre no horário configurado (padrão 07:00)
     // e fecha no horário de saída configurado — ou no fim da última aula do
     // professor, o que for mais tarde. Vale mesmo em dia sem aulas na grade.
-    const windowStart = (link as any).schoolDayStart || '07:00';
+    // Horário especial do dia (abertura/fechamento) tem prioridade.
+    let windowStart = (link as any).schoolDayStart || '07:00';
+    if (specialSchedule?.schoolOpenTime && toMin(specialSchedule.schoolOpenTime) > toMin(windowStart)) {
+      windowStart = specialSchedule.schoolOpenTime;
+    }
     const lastEndTime = slots
       .map(slot => slot.endTime)
       .filter(Boolean)
       .sort((a, b) => toMin(b) - toMin(a))[0] || '';
     const configuredEnd = (link as any).schoolDayEnd || '';
-    const windowEnd = configuredEnd && (!lastEndTime || toMin(configuredEnd) >= toMin(lastEndTime))
+    let windowEnd = configuredEnd && (!lastEndTime || toMin(configuredEnd) >= toMin(lastEndTime))
       ? configuredEnd
       : lastEndTime;
+    if (specialSchedule?.schoolCloseTime && (!windowEnd || toMin(specialSchedule.schoolCloseTime) < toMin(windowEnd))) {
+      // Escola fecha mais cedo neste dia: a saída libera no fechamento
+      windowEnd = specialSchedule.schoolCloseTime;
+    }
 
     let attendance = await TeacherAttendance.findOne({
       teacherId,
@@ -725,8 +759,8 @@ router.post('/teacher-public/:token/mark', async (req, res) => {
       .select('name email').lean() as any;
     if (!teacher) return res.status(404).json({ message: 'Professor não encontrado.' });
 
-    // Email verification (same as employee ponto)
-    const emailResult = resolvePontoEmail(teacher.email, email);
+    // E-mail opcional no ponto de sala de aula (confirmação só se informado)
+    const emailResult = resolvePontoEmail(teacher.email, email, { optional: true });
     if (emailResult.error) {
       return res.status(emailResult.error.status).json({ message: emailResult.error.message });
     }
@@ -753,12 +787,27 @@ router.post('/teacher-public/:token/mark', async (req, res) => {
     // Verificar sábado letivo com followWeekday
     const { effectiveDayKey: markDayKey } = await getEffectiveDayKey(link.schoolId, today, dayKey);
 
+    // Horário especial do dia (aulas reduzidas) cadastrado no calendário
+    const specialSchedule = await getSpecialSchedule(link.schoolId, today);
+    const canceledToday = specialSchedule?.periods?.find(p => p.period === period && p.canceled);
+    if (canceledToday) {
+      return res.status(400).json({
+        message: `A aula do período ${period} foi cancelada hoje — ${specialSchedule!.reason}.`,
+      });
+    }
+
     // Build or fetch attendance record
     let attendance = await TeacherAttendance.findOne({ teacherId, schoolId: link.schoolId, date: today });
+    if (attendance) {
+      syncAttendanceClassesWithSpecial((attendance as any).classes, specialSchedule);
+    }
 
     if (!attendance) {
       // Initialize from timetable (filtrado pelo timetable ativo se configurado)
-      const slots = await getTeacherSlotsForDay(link.schoolId, teacherId, markDayKey, link.activeTimetableId || undefined);
+      const slots = applySpecialPeriods(
+        await getTeacherSlotsForDay(link.schoolId, teacherId, markDayKey, link.activeTimetableId || undefined),
+        specialSchedule
+      );
       if (slots.length === 0) {
         return res.status(400).json({ message: 'Nenhuma aula programada para hoje.' });
       }
@@ -819,8 +868,11 @@ router.post('/teacher-public/:token/mark', async (req, res) => {
     if (locationCheck.distanceMeters != null) cls.locationDistanceMeters = locationCheck.distanceMeters;
     if (photoData) cls.photoData = photoData;
     cls.markedByElectronicPoint = true;
+    // Registro ideal: nos 5 primeiros minutos da aula. Depois disso conta
+    // como atraso e um aviso é enviado à administração.
+    const LATE_NOTICE_MINUTES = 5;
     cls.lateMinutes = cls.startTime
-      ? Math.max(0, toMin(now) - toMin(cls.startTime) - graceMinutes)
+      ? Math.max(0, toMin(now) - toMin(cls.startTime) - LATE_NOTICE_MINUTES)
       : 0;
     cls.punctualityStatus = beforeWindow
       ? 'early'
@@ -838,20 +890,42 @@ router.post('/teacher-public/:token/mark', async (req, res) => {
     cls.justification = outsideSchedule ? String(justification).trim() : '';
 
     await attendance.save();
-    sendPontoNotificationEmail({
-      personName: teacher.name,
-      personEmail: notificationEmail,
-      schoolName: link.schoolName || 'Escola',
-      action: 'confirm',
-      time: now,
-      date: new Date().toLocaleDateString('pt-BR'),
-      locationValid: locationCheck.valid,
-      lateArrivalMinutes: cls.lateMinutes,
-    }).catch(() => {});
+    if (notificationEmail) {
+      sendPontoNotificationEmail({
+        personName: teacher.name,
+        personEmail: notificationEmail,
+        schoolName: link.schoolName || 'Escola',
+        action: 'confirm',
+        time: now,
+        date: new Date().toLocaleDateString('pt-BR'),
+        locationValid: locationCheck.valid,
+        lateArrivalMinutes: cls.lateMinutes,
+      }).catch(() => {});
+    }
+    // Aviso à administração quando o registro sai dos 5 primeiros minutos da aula
+    if (cls.lateMinutes > 0) {
+      User.findById(link.schoolId).select('email').lean()
+        .then((schoolUser: any) => {
+          if (!schoolUser?.email) return;
+          return sendPontoNotificationEmail({
+            personName: `${teacher.name} — aula do período ${period} (registro após os 5 primeiros minutos)`,
+            personEmail: schoolUser.email,
+            schoolName: link.schoolName || 'Escola',
+            action: 'confirm',
+            time: now,
+            date: new Date().toLocaleDateString('pt-BR'),
+            locationValid: locationCheck.valid,
+            lateArrivalMinutes: cls.lateMinutes,
+          });
+        })
+        .catch(() => {});
+    }
     res.json({
       message: outsideSchedule
         ? 'Presença registrada com ressalva e encaminhada aos relatórios.'
-        : 'Presença registrada com sucesso.',
+        : cls.lateMinutes > 0
+          ? `Presença registrada às ${now} — ${cls.lateMinutes} min após os 5 primeiros minutos da aula (a administração foi avisada).`
+          : 'Presença registrada com sucesso.',
       attendance,
       requiresReview: outsideSchedule,
     });

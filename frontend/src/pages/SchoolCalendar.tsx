@@ -14,6 +14,19 @@ interface SchoolDay {
   notes?: string;
   schedule?: any;
   followWeekday?: 'monday' | 'tuesday' | 'wednesday' | 'thursday' | 'friday';
+  specialSchedule?: {
+    reason: string;
+    periods: { period: number; startTime: string; endTime: string; canceled?: boolean }[];
+    schoolOpenTime?: string;
+    schoolCloseTime?: string;
+  };
+}
+
+interface SpecialPeriodRow {
+  period: number;
+  startTime: string;
+  endTime: string;
+  canceled: boolean;
 }
 
 interface Statistics {
@@ -145,6 +158,81 @@ const SchoolCalendar: React.FC = () => {
     followWeekday: '',
   });
 
+  // ── Horário especial do dia (aulas com minutos reduzidos/alterados) ───────
+  const [specialEnabled, setSpecialEnabled] = useState(false);
+  const [specialReason, setSpecialReason] = useState('');
+  const [specialPeriods, setSpecialPeriods] = useState<SpecialPeriodRow[]>([]);
+  const [specialOpen, setSpecialOpen] = useState('');
+  const [specialClose, setSpecialClose] = useState('');
+  const [genMinutes, setGenMinutes] = useState(40);
+
+  const timeToMin = (t: string) => {
+    const [h, m] = (t || '0:0').split(':').map(Number);
+    return (h || 0) * 60 + (m || 0);
+  };
+  const minToTime = (m: number) =>
+    `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+
+  // Períodos padrão: do horário selecionado (ou do primeiro), senão 8 aulas de 60min
+  const defaultPeriodRows = (): SpecialPeriodRow[] => {
+    const sched = schedules.find(s => s.id === formData.scheduleId) || schedules[0];
+    const periods: any[] = sched?.periods?.length
+      ? sched.periods
+      : Array.from({ length: 8 }, (_, i) => ({
+          period: i + 1,
+          startTime: minToTime(7 * 60 + i * 60),
+          endTime: minToTime(7 * 60 + (i + 1) * 60),
+        }));
+    return periods.map(p => ({
+      period: p.period,
+      startTime: p.startTime || '',
+      endTime: p.endTime || '',
+      canceled: false,
+    }));
+  };
+
+  const resetSpecialState = () => {
+    setSpecialEnabled(false);
+    setSpecialReason('');
+    setSpecialPeriods([]);
+    setSpecialOpen('');
+    setSpecialClose('');
+    setGenMinutes(40);
+  };
+
+  const loadSpecialFrom = (day: SchoolDay | null) => {
+    const sp = day?.specialSchedule;
+    setSpecialEnabled(Boolean(sp?.reason));
+    setSpecialReason(sp?.reason || '');
+    setSpecialPeriods(
+      sp?.periods?.length
+        ? sp.periods.map(p => ({
+            period: p.period,
+            startTime: p.startTime || '',
+            endTime: p.endTime || '',
+            canceled: Boolean(p.canceled),
+          }))
+        : []
+    );
+    setSpecialOpen(sp?.schoolOpenTime || '');
+    setSpecialClose(sp?.schoolCloseTime || '');
+  };
+
+  // Recalcula em sequência os horários das aulas não canceladas, usando os
+  // minutos informados e começando no início da primeira aula ativa
+  const recalcSpecialTimes = () => {
+    const rows = specialPeriods.length ? specialPeriods : defaultPeriodRows();
+    const firstActive = rows.find(r => !r.canceled);
+    let cursor = timeToMin(firstActive?.startTime || '07:00');
+    const minutes = Math.max(5, Number(genMinutes) || 40);
+    setSpecialPeriods(rows.map(row => {
+      if (row.canceled) return row;
+      const start = cursor;
+      cursor += minutes;
+      return { ...row, startTime: minToTime(start), endTime: minToTime(cursor) };
+    }));
+  };
+
   useEffect(() => {
     if (user?.schoolId) {
       loadData();
@@ -255,11 +343,40 @@ const SchoolCalendar: React.FC = () => {
         return;
       }
 
+      // Horário especial: exige justificativa e horários preenchidos
+      const specialActive = specialEnabled && (formData.dayType === 'regular' || formData.dayType === 'saturday');
+      if (specialActive) {
+        if (specialReason.trim().length < 5) {
+          toast.error('Escreva a justificativa da mudança de horário (mínimo 5 caracteres).');
+          return;
+        }
+        const rows = specialPeriods.filter(p => !p.canceled);
+        if (rows.length === 0 && !specialOpen && !specialClose) {
+          toast.error('Defina os horários das aulas ou o funcionamento da escola no dia.');
+          return;
+        }
+        for (const row of rows) {
+          if (!row.startTime || !row.endTime || row.startTime >= row.endTime) {
+            toast.error(`Confira o horário do período ${row.period}: início deve ser antes do fim.`);
+            return;
+          }
+        }
+      }
+      const specialPayload = specialActive
+        ? {
+            reason: specialReason.trim(),
+            periods: specialPeriods,
+            schoolOpenTime: specialOpen,
+            schoolCloseTime: specialClose,
+          }
+        : null;
+
       const data = {
         ...formData,
         schoolId,
         scheduleId: formData.scheduleId || undefined,
         followWeekday: formData.followWeekday || undefined,
+        specialSchedule: specialPayload,
       };
 
       if (editingDay) {
@@ -267,6 +384,7 @@ const SchoolCalendar: React.FC = () => {
           ...formData,
           scheduleId: formData.scheduleId || undefined,
           followWeekday: formData.followWeekday || undefined,
+          specialSchedule: specialPayload,
         };
         await schoolDayAPI.update(editingDay.id, updateData);
         toast.success('Dia letivo atualizado com sucesso!');
@@ -280,6 +398,7 @@ const SchoolCalendar: React.FC = () => {
       setFormData({ date: '', dayType: 'regular', scheduleId: '', notes: '', followWeekday: '' });
       setSelectedNotes([]);
       setSearchNote('');
+      resetSpecialState();
       loadData();
     } catch (error: any) {
       toast.error(error.response?.data?.message || 'Erro ao salvar dia letivo');
@@ -1045,6 +1164,7 @@ const SchoolCalendar: React.FC = () => {
           <button
             onClick={() => {
               setEditingDay(null);
+              resetSpecialState();
               setFormData({ date: '', dayType: 'regular', scheduleId: '', notes: '', followWeekday: '' });
               setSelectedNotes([]);
               setSearchNote('');
@@ -1159,6 +1279,14 @@ const SchoolCalendar: React.FC = () => {
                         
                         {schoolDay.dayType === 'saturday' && !schoolDay.followWeekday && (
                           <div className="text-purple-700 font-medium text-xs">🗓️ Sábado Letivo</div>
+                        )}
+                        {schoolDay.specialSchedule?.reason && (
+                          <div
+                            className="bg-violet-100 border border-violet-300 text-violet-800 p-1 rounded text-xs"
+                            title={schoolDay.specialSchedule.reason}
+                          >
+                            ⏱ Horário especial: {schoolDay.specialSchedule.reason}
+                          </div>
                         )}
                         {schoolDay.schedule && (
                           <div className="text-gray-700 font-medium truncate">⏰ {schoolDay.schedule.name}</div>
@@ -1294,6 +1422,7 @@ const SchoolCalendar: React.FC = () => {
                                 notes: notes,
                                 followWeekday: schoolDay.followWeekday || '',
                               });
+                              loadSpecialFrom(schoolDay);
                               setShowModal(true);
                             }}
                             className="p-1 bg-blue-600 text-white rounded hover:bg-blue-700"
@@ -1349,6 +1478,7 @@ const SchoolCalendar: React.FC = () => {
                         <button
                           onClick={() => {
                             setEditingDay(null);
+                            resetSpecialState();
                             const dateStr = date.toISOString().split('T')[0];
                             const isSaturday = date.getDay() === 6;
                             setSelectedNotes([]);
@@ -1596,6 +1726,152 @@ const SchoolCalendar: React.FC = () => {
                 </div>
               )}
 
+              {/* ── Horário especial do dia (aulas reduzidas/alteradas) ── */}
+              {(formData.dayType === 'regular' || formData.dayType === 'saturday') && (
+                <div className="bg-violet-50 border border-violet-200 rounded-lg p-4">
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={specialEnabled}
+                      onChange={e => {
+                        setSpecialEnabled(e.target.checked);
+                        if (e.target.checked && specialPeriods.length === 0) {
+                          setSpecialPeriods(defaultPeriodRows());
+                        }
+                      }}
+                      className="w-4 h-4 text-violet-600 rounded"
+                    />
+                    <span className="text-sm font-medium text-violet-900">
+                      ⏱ Horário especial neste dia (minutos das aulas alterados)
+                    </span>
+                  </label>
+                  <p className="text-xs text-violet-700 mt-1">
+                    Vale para o ponto eletrônico de professores e funcionários: ninguém é
+                    prejudicado por atraso/adiantamento quando a escola muda o horário do dia.
+                  </p>
+
+                  {specialEnabled && (
+                    <div className="mt-3 space-y-3">
+                      <div>
+                        <label className="block text-xs font-semibold text-violet-900 mb-1">
+                          Justificativa da mudança <span className="text-red-500">*</span>
+                        </label>
+                        <textarea
+                          value={specialReason}
+                          onChange={e => setSpecialReason(e.target.value)}
+                          rows={2}
+                          placeholder="Ex.: Conselho de classe à tarde — aulas reduzidas para 40 minutos pela manhã"
+                          className="w-full border border-violet-300 rounded-lg px-3 py-2 text-sm bg-white"
+                        />
+                      </div>
+
+                      <div className="flex items-end gap-2">
+                        <div>
+                          <label className="block text-xs font-semibold text-violet-900 mb-1">
+                            Minutos por aula
+                          </label>
+                          <input
+                            type="number"
+                            min={5}
+                            max={120}
+                            value={genMinutes}
+                            onChange={e => setGenMinutes(Number(e.target.value))}
+                            className="w-24 border border-violet-300 rounded-lg px-2 py-1.5 text-sm bg-white"
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          onClick={recalcSpecialTimes}
+                          className="rounded-lg bg-violet-600 text-white text-xs font-bold px-3 py-2 hover:bg-violet-700"
+                        >
+                          Recalcular horários
+                        </button>
+                      </div>
+
+                      <div className="border border-violet-200 rounded-lg overflow-hidden bg-white">
+                        <div className="grid grid-cols-[2.5rem_1fr_1fr_4rem] gap-1 px-2 py-1.5 bg-violet-100 text-[11px] font-bold text-violet-900">
+                          <span>Aula</span><span>Início</span><span>Fim</span><span className="text-center">Tem aula?</span>
+                        </div>
+                        {(specialPeriods.length ? specialPeriods : defaultPeriodRows()).map((row, index) => (
+                          <div key={row.period} className="grid grid-cols-[2.5rem_1fr_1fr_4rem] gap-1 items-center px-2 py-1 border-t border-violet-100">
+                            <span className="text-xs font-bold text-gray-600">{row.period}º</span>
+                            <input
+                              type="time"
+                              value={row.startTime}
+                              disabled={row.canceled}
+                              onChange={e => {
+                                const rows = [...(specialPeriods.length ? specialPeriods : defaultPeriodRows())];
+                                rows[index] = { ...rows[index], startTime: e.target.value };
+                                setSpecialPeriods(rows);
+                              }}
+                              className="border rounded px-1 py-0.5 text-xs disabled:bg-gray-100 disabled:text-gray-400"
+                            />
+                            <input
+                              type="time"
+                              value={row.endTime}
+                              disabled={row.canceled}
+                              onChange={e => {
+                                const rows = [...(specialPeriods.length ? specialPeriods : defaultPeriodRows())];
+                                rows[index] = { ...rows[index], endTime: e.target.value };
+                                setSpecialPeriods(rows);
+                              }}
+                              className="border rounded px-1 py-0.5 text-xs disabled:bg-gray-100 disabled:text-gray-400"
+                            />
+                            <div className="text-center">
+                              <input
+                                type="checkbox"
+                                checked={!row.canceled}
+                                onChange={e => {
+                                  const rows = [...(specialPeriods.length ? specialPeriods : defaultPeriodRows())];
+                                  rows[index] = { ...rows[index], canceled: !e.target.checked };
+                                  setSpecialPeriods(rows);
+                                }}
+                                className="w-4 h-4 text-violet-600 rounded"
+                                title="Desmarque se não haverá esta aula neste dia"
+                              />
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                      <p className="text-[11px] text-violet-700">
+                        Confirme os minutos de cada aula. Desmarque "Tem aula?" nos períodos sem aula
+                        (ex.: funcionar só pela manhã). Os professores não serão marcados como falta
+                        nos períodos desmarcados.
+                      </p>
+
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label className="block text-xs font-semibold text-violet-900 mb-1">
+                            Escola abre às <span className="font-normal text-violet-600">(funcionários — opcional)</span>
+                          </label>
+                          <input
+                            type="time"
+                            value={specialOpen}
+                            onChange={e => setSpecialOpen(e.target.value)}
+                            className="w-full border border-violet-300 rounded-lg px-2 py-1.5 text-sm bg-white"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-semibold text-violet-900 mb-1">
+                            Escola fecha às <span className="font-normal text-violet-600">(funcionários — opcional)</span>
+                          </label>
+                          <input
+                            type="time"
+                            value={specialClose}
+                            onChange={e => setSpecialClose(e.target.value)}
+                            className="w-full border border-violet-300 rounded-lg px-2 py-1.5 text-sm bg-white"
+                          />
+                        </div>
+                      </div>
+                      <p className="text-[11px] text-violet-700">
+                        Se preenchidos, o ponto dos funcionários usa esta janela no dia: entrada
+                        esperada nunca antes da abertura e saída esperada nunca depois do fechamento.
+                      </p>
+                    </div>
+                  )}
+                </div>
+              )}
+
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">
                   Horário (Opcional)
@@ -1716,6 +1992,7 @@ const SchoolCalendar: React.FC = () => {
                   setEditingDay(null);
                   setSelectedNotes([]);
                   setSearchNote('');
+                  resetSpecialState();
                 }}
                 className="flex-1 bg-gray-300 text-gray-700 px-4 py-2 rounded-lg hover:bg-gray-400"
               >

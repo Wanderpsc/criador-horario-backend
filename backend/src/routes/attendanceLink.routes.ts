@@ -22,6 +22,7 @@ import { auth, AuthRequest, schoolAdminOnly } from '../middleware/auth';
 import { sendPontoNotificationEmail } from '../services/email.service';
 import { getAttendanceLocation, validateAttendanceLocation } from '../services/attendance-location.service';
 import { getLeaveForDate } from '../services/attendance-leave.service';
+import { getSpecialSchedule, applySpecialToEmployeeSchedule } from '../services/special-schedule.service';
 import { effectiveDaySchedule } from '../utils/workSchedule';
 import {
   compareEnrollmentToken,
@@ -294,8 +295,14 @@ function minutesBetween(entry?: string, exit?: string): number {
       const today = todayISO();
       const dayKey = todayDayKey();
       const now = nowHHmm();
-      // Converte horários por dia da semana (se configurados) para o dia de hoje
-      const workSchedule = effectiveDaySchedule(employee.workSchedule || {}, dayKey);
+      // Converte horários por dia da semana (se configurados) para o dia de hoje,
+      // ajustados ao funcionamento especial do dia (calendário escolar) — assim
+      // ninguém é prejudicado por atraso/adiantamento quando a escola muda o horário
+      const specialToday = await getSpecialSchedule(link.schoolId, today);
+      const workSchedule = applySpecialToEmployeeSchedule(
+        effectiveDaySchedule(employee.workSchedule || {}, dayKey),
+        specialToday
+      );
       const shiftType = workSchedule.shiftType || 'single';
       const isRotating = workSchedule.shiftMode === 'rotating';
       const isExtraDay = await isEmployeeExtraDay(link.schoolId, workSchedule, today, dayKey);
@@ -834,7 +841,11 @@ router.get('/public/:token', async (req, res) => {
       .select('jornadaTrabalho cargaHorariaSemanal setor cargo workSchedule email')
       .lean();
 
-    const ws = effectiveDaySchedule((employee as any)?.workSchedule, dayKey);
+    const specialToday = await getSpecialSchedule(link.schoolId, today);
+    const ws = applySpecialToEmployeeSchedule(
+      effectiveDaySchedule((employee as any)?.workSchedule, dayKey),
+      specialToday
+    );
     const attendanceFilter: any = {
       schoolId: link.schoolId,
       employeeId: link.personId,
@@ -871,6 +882,7 @@ router.get('/public/:token', async (req, res) => {
       } : null,
       attendance: attendance || null,
       punchState,
+      specialScheduleReason: specialToday?.reason || '',
     });
 
   } catch (err: any) {

@@ -95,6 +95,7 @@ interface PageData {
   // common
   attendance: TeacherAttendance | EmployeeAttendance | null;
   punchState?: EmployeePunchState;
+  specialScheduleReason?: string;
 }
 
 // ─── Utils ────────────────────────────────────────────────────────────────────
@@ -123,7 +124,10 @@ export default function PontoPublico() {
   const [photoData, setPhotoData] = useState<string | null>(null);
   const [geoPos, setGeoPos] = useState<{ lat: number; lng: number } | null>(null);
   const [geoError, setGeoError] = useState<string>('');
-  const [email, setEmail] = useState('');
+  // Último e-mail usado com sucesso neste aparelho (evita erro de digitação diário)
+  const [email, setEmail] = useState(() => {
+    try { return localStorage.getItem('ponto.lastEmail') || ''; } catch { return ''; }
+  });
   const [clock, setClock] = useState(() => new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: 'America/Sao_Paulo' }));
 
   // Relógio em tempo real
@@ -226,6 +230,7 @@ export default function PontoPublico() {
         email: email.trim() || undefined,
       }, { headers });
       setSuccessMsg(res.data.message || 'Ponto registrado!');
+      try { if (email.trim()) localStorage.setItem('ponto.lastEmail', email.trim()); } catch { /* armazenamento bloqueado */ }
       setPhotoData(null);
       // Recarregar dados após marcação
       await load();
@@ -333,6 +338,17 @@ export default function PontoPublico() {
             <span className="ml-auto font-mono font-bold text-gray-700 text-base tracking-wider">{clock}</span>
           </div>
         </div>
+
+        {/* Horário especial do dia (funcionamento alterado) */}
+        {data.specialScheduleReason && (
+          <div className="bg-violet-50 border border-violet-200 rounded-xl p-3 mb-4 flex items-start gap-2 text-sm text-violet-900">
+            <AlertCircle size={16} className="text-violet-500 shrink-0 mt-0.5" />
+            <span>
+              <strong>Horário especial hoje:</strong> {data.specialScheduleReason}.
+              Os horários esperados já estão ajustados — atraso/saída seguem o funcionamento do dia.
+            </span>
+          </div>
+        )}
 
         {/* Feedback de sucesso/erro */}
         <div className="mb-4">

@@ -4,7 +4,7 @@
  * Componente: botão "Adicionar à Tela Inicial" para links de ponto
  */
 import { useState, useEffect } from 'react';
-import { Smartphone, Share2, X, Plus, Chrome, ShieldCheck } from 'lucide-react';
+import { Smartphone, Share2, X, Plus, Chrome, ShieldCheck, Copy } from 'lucide-react';
 import { toast } from 'react-hot-toast';
 import { isEmbeddedMobileBrowser } from '../utils/attendanceDevice';
 import {
@@ -77,6 +77,37 @@ export default function AddToHomeScreen({ label, context = 'attendance' }: Props
 
   // Já instalado como PWA — não precisa mostrar botão
   if (isStandalone) return null;
+
+  // Copia o link atual (para colar no Chrome/Safari quando o navegador não instala)
+  const copyLink = async () => {
+    const url = window.location.href;
+    try {
+      await navigator.clipboard.writeText(url);
+      toast.success('Link copiado! Abra o Chrome e cole na barra de endereço.');
+    } catch {
+      try {
+        const field = document.createElement('textarea');
+        field.value = url;
+        document.body.appendChild(field);
+        field.select();
+        document.execCommand('copy');
+        field.remove();
+        toast.success('Link copiado! Abra o Chrome e cole na barra de endereço.');
+      } catch {
+        toast.error('Não foi possível copiar. Anote o endereço da barra do navegador.');
+      }
+    }
+  };
+
+  // Abre este mesmo link direto no Chrome (Android). Usa /?dest=... porque o
+  // intent:// não aceita # no meio do endereço; o app restaura o destino.
+  const openInChrome = () => {
+    const dest = encodeURIComponent(window.location.hash);
+    const fallback = encodeURIComponent(`${window.location.origin}/?dest=${dest}`);
+    window.location.href =
+      `intent://${window.location.host}/?dest=${dest}` +
+      `#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=${fallback};end`;
+  };
 
   const handleAndroidInstall = async () => {
     if (!rememberDestination()) return;
@@ -178,6 +209,15 @@ export default function AddToHomeScreen({ label, context = 'attendance' }: Props
               <div className="mb-4 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
                 Abra este mesmo link no {platform === 'ios' ? 'Safari' : 'Chrome'}, fora
                 do WhatsApp ou de outro aplicativo, para adicionar o ícone à tela inicial.
+                {platform === 'android' && (
+                  <button
+                    type="button"
+                    onClick={openInChrome}
+                    className="mt-2 w-full rounded-lg bg-amber-600 py-2 text-xs font-bold text-white"
+                  >
+                    Abrir agora no Chrome
+                  </button>
+                )}
               </div>
             )}
 
@@ -313,10 +353,32 @@ export default function AddToHomeScreen({ label, context = 'attendance' }: Props
               </div>
             )}
 
+            <div className="mt-4 grid grid-cols-2 gap-2">
+              {platform === 'android' && (
+                <button
+                  type="button"
+                  onClick={openInChrome}
+                  className="rounded-xl border border-indigo-200 bg-indigo-50 py-2.5 text-xs font-bold text-indigo-700"
+                >
+                  <Chrome className="inline w-3.5 h-3.5 mr-1" />
+                  Abrir no Chrome
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={copyLink}
+                className={(platform === 'android' ? '' : 'col-span-2 ') +
+                  'rounded-xl border border-gray-200 bg-gray-50 py-2.5 text-xs font-bold text-gray-700'}
+              >
+                <Copy className="inline w-3.5 h-3.5 mr-1" />
+                Copiar link
+              </button>
+            </div>
+
             <button
               type="button"
               onClick={() => setShowModal(false)}
-              className="mt-5 w-full rounded-xl bg-indigo-600 py-3 text-sm font-semibold text-white hover:bg-indigo-700"
+              className="mt-3 w-full rounded-xl bg-indigo-600 py-3 text-sm font-semibold text-white hover:bg-indigo-700"
             >
               Fechar instruções
             </button>

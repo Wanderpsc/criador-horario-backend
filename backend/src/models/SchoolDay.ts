@@ -5,6 +5,23 @@
 
 import mongoose, { Document, Schema } from 'mongoose';
 
+// Horário especial do dia: aulas com minutos reduzidos/alterados, com justificativa.
+// Também pode definir o funcionamento da escola no dia (para o ponto de funcionários).
+export interface ISpecialSchedulePeriod {
+  period: number;
+  startTime: string;  // HH:mm
+  endTime: string;    // HH:mm
+  canceled?: boolean; // true = sem aula neste período
+}
+
+export interface ISpecialSchedule {
+  reason: string; // justificativa obrigatória da mudança
+  periods: ISpecialSchedulePeriod[];
+  schoolOpenTime?: string;  // funcionamento p/ funcionários (opcional)
+  schoolCloseTime?: string;
+  createdByName?: string;
+}
+
 export interface ISchoolDay extends Document {
   schoolId: string;
   date: Date;
@@ -14,6 +31,7 @@ export interface ISchoolDay extends Document {
   notes?: string;
   followWeekday?: 'monday' | 'tuesday' | 'wednesday' | 'thursday' | 'friday';
   schoolYear?: number;
+  specialSchedule?: ISpecialSchedule;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -56,6 +74,26 @@ const SchoolDaySchema = new Schema<ISchoolDay>(
     schoolYear: {
       type: Number,
       index: true
+    },
+    specialSchedule: {
+      type: new Schema<ISpecialSchedule>(
+        {
+          reason: { type: String, required: true },
+          periods: [
+            {
+              period: { type: Number, required: true },
+              startTime: { type: String, required: true },
+              endTime: { type: String, required: true },
+              canceled: { type: Boolean, default: false }
+            }
+          ],
+          schoolOpenTime: { type: String, default: '' },
+          schoolCloseTime: { type: String, default: '' },
+          createdByName: { type: String, default: '' }
+        },
+        { _id: false }
+      ),
+      required: false
     }
   },
   {

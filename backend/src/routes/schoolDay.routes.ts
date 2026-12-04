@@ -19,6 +19,53 @@ function tenantSchoolId(req: AuthRequest): string {
   return String(req.user!.schoolId || req.user!.id);
 }
 
+// Valida e normaliza o horário especial do dia (aulas reduzidas).
+// Retorna { value } (ou undefined p/ limpar) ou { error } com mensagem.
+const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
+function parseSpecialSchedule(input: any, userName: string):
+  { value?: any; clear?: boolean; error?: string } {
+  if (input === undefined) return {};
+  if (input === null || input === '' || input?.enabled === false) return { clear: true };
+  const reason = String(input.reason || '').trim();
+  if (reason.length < 5) {
+    return { error: 'Informe a justificativa da mudança de horário (mínimo 5 caracteres).' };
+  }
+  const periods = Array.isArray(input.periods) ? input.periods : [];
+  const normalized: any[] = [];
+  for (const p of periods) {
+    const period = Number(p.period);
+    const canceled = Boolean(p.canceled);
+    const startTime = String(p.startTime || '').trim();
+    const endTime = String(p.endTime || '').trim();
+    if (!Number.isFinite(period) || period <= 0) continue;
+    if (!canceled) {
+      if (!TIME_PATTERN.test(startTime) || !TIME_PATTERN.test(endTime)) {
+        return { error: `Horário inválido no período ${period}. Use o formato HH:MM.` };
+      }
+      if (startTime >= endTime) {
+        return { error: `No período ${period}, o início deve ser antes do fim.` };
+      }
+    }
+    normalized.push({ period, startTime: canceled ? '00:00' : startTime, endTime: canceled ? '00:00' : endTime, canceled });
+  }
+  const schoolOpenTime = String(input.schoolOpenTime || '').trim();
+  const schoolCloseTime = String(input.schoolCloseTime || '').trim();
+  if (schoolOpenTime && !TIME_PATTERN.test(schoolOpenTime)) return { error: 'Horário de abertura inválido.' };
+  if (schoolCloseTime && !TIME_PATTERN.test(schoolCloseTime)) return { error: 'Horário de fechamento inválido.' };
+  if (normalized.length === 0 && !schoolOpenTime && !schoolCloseTime) {
+    return { error: 'Defina os horários das aulas afetadas ou o funcionamento da escola no dia.' };
+  }
+  return {
+    value: {
+      reason,
+      periods: normalized,
+      schoolOpenTime,
+      schoolCloseTime,
+      createdByName: userName || '',
+    },
+  };
+}
+
 // GET /api/schooldays/school/:schoolId - Obter todos os dias letivos da escola logada
 // (o :schoolId da URL é ignorado por segurança)
 router.get('/school/:schoolId', auth, async (req: AuthRequest, res: Response) => {
@@ -185,6 +232,13 @@ router.post('/', auth, async (req: AuthRequest, res: Response) => {
     if (followWeekday && followWeekday.trim() !== '') {
       schoolDayData.followWeekday = followWeekday;
     }
+    const specialParsed = parseSpecialSchedule(req.body.specialSchedule, String((req.user as any)?.name || (req.user as any)?.email || ''));
+    if (specialParsed.error) {
+      return res.status(400).json({ message: specialParsed.error });
+    }
+    if (specialParsed.value) {
+      schoolDayData.specialSchedule = specialParsed.value;
+    }
 
     const schoolDay = new SchoolDay(schoolDayData);
 
@@ -285,6 +339,16 @@ router.put('/:id', auth, async (req: AuthRequest, res: Response) => {
     }
 
     // Não limpar followWeekday automaticamente ao trocar tipo — o usuário pode querer manter a troca em dias regulares
+
+    const specialParsed = parseSpecialSchedule(req.body.specialSchedule, String((req.user as any)?.name || (req.user as any)?.email || ''));
+    if (specialParsed.error) {
+      return res.status(400).json({ message: specialParsed.error });
+    }
+    if (specialParsed.clear) {
+      schoolDay.specialSchedule = undefined;
+    } else if (specialParsed.value) {
+      schoolDay.specialSchedule = specialParsed.value;
+    }
 
     await schoolDay.save();
 

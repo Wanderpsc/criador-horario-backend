@@ -10,6 +10,13 @@ import Subject from '../models/Subject';
 import Class from '../models/Class';
 import SchoolDay from '../models/SchoolDay';
 import { loadLeavesForWindow, leaveOnDate, LeaveInfo } from './attendance-leave.service';
+import {
+  getSpecialSchedule,
+  applySpecialPeriods,
+  syncAttendanceClassesWithSpecial,
+  applySpecialToEmployeeSchedule,
+  SpecialSchedule,
+} from './special-schedule.service';
 import { effectiveDaySchedule } from '../utils/workSchedule';
 
 const DAYS_EN = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
@@ -85,6 +92,15 @@ async function loadClosedDays(now = new Date()): Promise<ClosedDays> {
     closed.get(schoolId)!.set(date, record.dayType);
   }
   return closed;
+}
+
+const specialCache = new Map<string, SpecialSchedule | null>();
+async function cachedSpecialSchedule(schoolId: string, date: string): Promise<SpecialSchedule | null> {
+  const key = `${schoolId}|${date}`;
+  if (!specialCache.has(key)) {
+    specialCache.set(key, await getSpecialSchedule(schoolId, date));
+  }
+  return specialCache.get(key) ?? null;
 }
 
 async function effectiveDayKey(schoolId: string, date: string, dayKey: string): Promise<string> {
@@ -219,8 +235,10 @@ async function closeEmployeeAbsences(
     for (let offset = 0; offset <= RETRO_DAYS; offset++) {
       const { date, dayKey, currentMinutes } = dateContextAt(offset, now);
       if (schoolClosed?.get(date) === 'holiday') continue; // feriado: sem falta
-      // Horários por dia da semana: usa a escala efetiva do dia em questão
-      const daySchedule = effectiveDaySchedule(schedule, dayKey);
+      // Horários por dia da semana: usa a escala efetiva do dia em questão,
+      // ajustada ao funcionamento especial do dia (se cadastrado no calendário)
+      const special = await cachedSpecialSchedule(String(employee.schoolId), date);
+      const daySchedule = applySpecialToEmployeeSchedule(effectiveDaySchedule(schedule, dayKey), special);
       if (!daySchedule.workDays?.includes(dayKey)) continue;
 
       const lastExit = daySchedule.shiftType === 'split3'
@@ -338,7 +356,9 @@ async function closeTeacherAbsences(
       const subjectNames = new Map((subjects as any[]).map(item => [String(item._id), item.name]));
       const classNames = new Map((classes as any[]).map(item => [String(item._id), item]));
 
-      for (const [teacherId, slots] of slotsByTeacher) {
+      const specialDay = await cachedSpecialSchedule(String(schoolId), date);
+      for (const [teacherId, rawSlots] of slotsByTeacher) {
+        const slots = applySpecialPeriods(rawSlots, specialDay);
         const teacherName = teacherNames.get(teacherId);
         if (!teacherName) continue;
         const teacherLeave = leaveOnDate(leaves.get(`${schoolId}|teacher|${teacherId}`), date);
@@ -379,7 +399,7 @@ async function closeTeacherAbsences(
           // Em dias passados, só cria o registro se houver falta a lançar
           if (offset > 0 && !changed) continue;
         } else {
-          let changed = false;
+          let changed = syncAttendanceClassesWithSpecial((attendance as any).classes, specialDay);
           for (const classRecord of (attendance as any).classes) {
             if (classRecord.status === 'pending'
               && !classRecord.entryTime
@@ -401,6 +421,7 @@ async function closeTeacherAbsences(
 }
 
 export async function processAutomaticAbsences(now = new Date()) {
+  specialCache.clear();
   const closedDays = await loadClosedDays(now);
   const newest = dateContextAt(0, now).date;
   const oldest = dateContextAt(RETRO_DAYS, now).date;

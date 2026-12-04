@@ -75,6 +75,7 @@ interface ScheduleData {
   slots: ScheduleSlot[];
   schoolDayStart?: string;
   schoolDayEnd?: string;
+  specialScheduleReason?: string;
   attendance: {
     _id?: string;
     classes: ClassRecord[];
@@ -140,7 +141,10 @@ export default function PontoPublicoTeacher() {
   const [photoData, setPhotoData] = useState<string | null>(null);
   const [geoPos, setGeoPos]       = useState<{ lat: number; lng: number } | null>(null);
   const [geoError, setGeoError]   = useState('');
-  const [emailInput, setEmailInput] = useState('');
+  // Último e-mail usado com sucesso neste aparelho (evita erro de digitação diário)
+  const [emailInput, setEmailInput] = useState(() => {
+    try { return localStorage.getItem('ponto.lastEmail') || ''; } catch { return ''; }
+  });
   const [emailError, setEmailError] = useState('');
 
   // Clock
@@ -192,7 +196,7 @@ export default function PontoPublicoTeacher() {
     setLoadingSchedule(true);
     setScheduleData(null);
     setStep('schedule');
-    setEmailInput('');
+    try { setEmailInput(localStorage.getItem('ponto.lastEmail') || ''); } catch { setEmailInput(''); }
     setEmailError('');
     setPhotoData(null);
     setGeoPos(null);
@@ -274,8 +278,13 @@ export default function PontoPublicoTeacher() {
   async function executeAction() {
     if (!selected || (pointAction === 'class' && activePeriod === null)) return;
 
-    if (!emailInput.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailInput.trim())) {
-      setEmailError('Informe um e-mail válido para receber a confirmação.');
+    // E-mail: opcional no ponto de sala de aula; obrigatório na entrada/saída da escola
+    const emailTrimmed = emailInput.trim();
+    const emailRequired = pointAction !== 'class';
+    if ((emailRequired || emailTrimmed) && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailTrimmed)) {
+      setEmailError(emailRequired
+        ? 'Informe um e-mail válido para receber a confirmação.'
+        : 'E-mail inválido. Corrija ou deixe em branco.');
       return;
     }
     setEmailError('');
@@ -324,6 +333,7 @@ export default function PontoPublicoTeacher() {
             email: emailInput.trim() || undefined,
           }, { headers });
       setMarkResult({ ok: true, message: r.data.message });
+      try { if (emailInput.trim()) localStorage.setItem('ponto.lastEmail', emailInput.trim()); } catch { /* armazenamento bloqueado */ }
       // Update attendance in-place
       if (r.data.attendance) {
         setScheduleData(prev => prev ? { ...prev, attendance: r.data.attendance } : prev);
@@ -558,6 +568,17 @@ export default function PontoPublicoTeacher() {
               )}
             </div>
 
+            {/* Horário especial do dia (aulas reduzidas) */}
+            {scheduleData?.specialScheduleReason && (
+              <div className="bg-violet-50 border border-violet-200 rounded-xl p-3 text-sm text-violet-900 flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 text-violet-500 shrink-0 mt-0.5" />
+                <span>
+                  <strong>Horário especial hoje:</strong> {scheduleData.specialScheduleReason}.
+                  As aulas abaixo já estão com os horários ajustados.
+                </span>
+              </div>
+            )}
+
             {/* Sábado letivo aviso */}
             {scheduleData?.isMakeupSaturday && (
               <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 text-sm text-amber-800 flex items-center gap-2">
@@ -596,6 +617,10 @@ export default function PontoPublicoTeacher() {
             {!loadingSchedule && classes.length > 0 && (
               <div className="space-y-2">
                 <p className="text-xs font-semibold text-gray-500 uppercase">Aulas de hoje</p>
+                <p className="text-[11px] text-gray-400">
+                  Registre a presença de preferência nos <strong>5 primeiros minutos</strong> da aula.
+                  Depois disso o registro vale, mas a administração recebe um aviso de atraso.
+                </p>
                 {classes.map(cls => {
                   const st = classStatus(cls);
                   const canMark = isEnterable(cls);
@@ -753,7 +778,9 @@ export default function PontoPublicoTeacher() {
             <div>
               <label className="block text-xs font-semibold text-gray-700 mb-1">
                 ✉️ E-mail para confirmação do ponto
-                <span className="text-red-500 ml-1">*</span>
+                {pointAction === 'class'
+                  ? <span className="text-gray-400 ml-1 font-normal">(opcional)</span>
+                  : <span className="text-red-500 ml-1">*</span>}
               </label>
               <input
                 type="email"
