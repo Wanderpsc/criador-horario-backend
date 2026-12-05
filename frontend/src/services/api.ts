@@ -178,6 +178,7 @@ export const schoolDayAPI = {
   getById: (id: string) => api.get(`/schooldays/${id}`),
   create: (data: any) => api.post('/schooldays', data),
   bulkCreate: (data: any) => api.post('/schooldays/bulk', data),
+  applySpecialRange: (data: any) => api.post('/schooldays/special-schedule/apply-range', data),
   update: (id: string, data: any) => api.put(`/schooldays/${id}`, data),
   delete: (id: string) => api.delete(`/schooldays/${id}`),
   getStatistics: (schoolId: string, params?: any) => 

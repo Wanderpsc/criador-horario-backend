@@ -164,6 +164,7 @@ const SchoolCalendar: React.FC = () => {
   const [specialPeriods, setSpecialPeriods] = useState<SpecialPeriodRow[]>([]);
   const [specialOpen, setSpecialOpen] = useState('');
   const [specialClose, setSpecialClose] = useState('');
+  const [specialUntil, setSpecialUntil] = useState('');
   const [genMinutes, setGenMinutes] = useState(40);
 
   const timeToMin = (t: string) => {
@@ -197,6 +198,7 @@ const SchoolCalendar: React.FC = () => {
     setSpecialPeriods([]);
     setSpecialOpen('');
     setSpecialClose('');
+    setSpecialUntil('');
     setGenMinutes(40);
   };
 
@@ -216,6 +218,7 @@ const SchoolCalendar: React.FC = () => {
     );
     setSpecialOpen(sp?.schoolOpenTime || '');
     setSpecialClose(sp?.schoolCloseTime || '');
+    setSpecialUntil('');
   };
 
   // Recalcula em sequência os horários das aulas não canceladas, usando os
@@ -361,6 +364,10 @@ const SchoolCalendar: React.FC = () => {
             return;
           }
         }
+        if (specialUntil && specialUntil <= formData.date) {
+          toast.error('Para repetir o horário em vários dias, a data final deve ser depois da data do dia.');
+          return;
+        }
       }
       const specialPayload = specialActive
         ? {
@@ -391,6 +398,23 @@ const SchoolCalendar: React.FC = () => {
       } else {
         await schoolDayAPI.create(data);
         toast.success('Dia letivo criado com sucesso!');
+      }
+
+      // Repetir o horário especial nos demais dias do período escolhido
+      if (specialActive && specialPayload && specialUntil && specialUntil > formData.date) {
+        try {
+          const nextDay = new Date(`${formData.date}T00:00:00.000Z`);
+          nextDay.setUTCDate(nextDay.getUTCDate() + 1);
+          const rangeRes = await schoolDayAPI.applySpecialRange({
+            startDate: nextDay.toISOString().split('T')[0],
+            endDate: specialUntil,
+            scheduleId: formData.scheduleId || undefined,
+            specialSchedule: specialPayload,
+          });
+          toast.success(rangeRes.data?.message || 'Horário especial aplicado aos demais dias.');
+        } catch (rangeError: any) {
+          toast.error(rangeError.response?.data?.message || 'O dia foi salvo, mas houve erro ao repetir o horário nos demais dias.');
+        }
       }
 
       setShowModal(false);
@@ -1657,7 +1681,7 @@ const SchoolCalendar: React.FC = () => {
       {/* Modal */}
       {showModal && (
         <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
-          <div className="bg-white rounded-lg p-6 max-w-md w-full">
+          <div className="bg-white rounded-lg p-6 max-w-md w-full max-h-[90vh] overflow-y-auto">
             <h3 className="text-lg font-bold mb-4">
               {editingDay ? 'Editar Dia Letivo' : 'Novo Dia Letivo'}
             </h3>
@@ -1867,6 +1891,38 @@ const SchoolCalendar: React.FC = () => {
                         Se preenchidos, o ponto dos funcionários usa esta janela no dia: entrada
                         esperada nunca antes da abertura e saída esperada nunca depois do fechamento.
                       </p>
+
+                      {/* ── Repetir o horário especial em vários dias ── */}
+                      <div className="bg-white border border-violet-300 rounded-lg p-3">
+                        <label className="block text-xs font-semibold text-violet-900 mb-1">
+                          📆 Repetir este horário até o dia <span className="font-normal text-violet-600">(opcional)</span>
+                        </label>
+                        <input
+                          type="date"
+                          value={specialUntil}
+                          min={formData.date || undefined}
+                          onChange={e => setSpecialUntil(e.target.value)}
+                          className="w-full border border-violet-300 rounded-lg px-2 py-1.5 text-sm"
+                        />
+                        <p className="text-[11px] text-violet-700 mt-1">
+                          O mesmo horário especial será aplicado a todos os dias letivos entre{' '}
+                          {formData.date
+                            ? new Date(`${formData.date}T12:00:00`).toLocaleDateString('pt-BR')
+                            : 'a data do dia'}{' '}
+                          e a data escolhida. Domingos, feriados e recessos são pulados; sábados
+                          só entram se já estiverem cadastrados como letivos. Dias ainda não
+                          cadastrados no calendário serão criados como dia regular.
+                        </p>
+                        {specialUntil && (
+                          <button
+                            type="button"
+                            onClick={() => setSpecialUntil('')}
+                            className="mt-1 text-[11px] font-bold text-violet-700 underline"
+                          >
+                            Limpar (aplicar só neste dia)
+                          </button>
+                        )}
+                      </div>
                     </div>
                   )}
                 </div>

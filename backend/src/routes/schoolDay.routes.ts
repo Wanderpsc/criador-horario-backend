@@ -311,6 +311,96 @@ router.post('/bulk', auth, async (req: AuthRequest, res: Response) => {
   }
 });
 
+// POST /api/schooldays/special-schedule/apply-range - Aplicar o mesmo horário
+// especial a vários dias de uma vez (sempre na escola logada).
+// Regras: domingos são pulados; feriados e recessos cadastrados são pulados;
+// sábados só recebem o horário se já estiverem cadastrados como letivos;
+// dias letivos ainda não cadastrados são criados como "regular".
+router.post('/special-schedule/apply-range', auth, async (req: AuthRequest, res: Response) => {
+  try {
+    const schoolId = tenantSchoolId(req);
+    const { startDate, endDate, scheduleId } = req.body;
+
+    if (!startDate || !endDate) {
+      return res.status(400).json({ message: 'startDate e endDate são obrigatórios.' });
+    }
+    const start = new Date(`${startDate}T00:00:00.000Z`);
+    const end = new Date(`${endDate}T00:00:00.000Z`);
+    if (isNaN(start.getTime()) || isNaN(end.getTime()) || end < start) {
+      return res.status(400).json({ message: 'Período inválido: a data final deve ser igual ou posterior à inicial.' });
+    }
+    const DAY_MS = 24 * 60 * 60 * 1000;
+    const totalDays = Math.round((end.getTime() - start.getTime()) / DAY_MS) + 1;
+    if (totalDays > 92) {
+      return res.status(400).json({ message: 'O período máximo para aplicar o horário especial é de 92 dias.' });
+    }
+
+    const specialParsed = parseSpecialSchedule(
+      req.body.specialSchedule,
+      String((req.user as any)?.name || (req.user as any)?.email || '')
+    );
+    if (specialParsed.error) {
+      return res.status(400).json({ message: specialParsed.error });
+    }
+    if (!specialParsed.value) {
+      return res.status(400).json({ message: 'Informe o horário especial a ser aplicado.' });
+    }
+
+    const existingDays = await SchoolDay.find({
+      schoolId,
+      date: { $gte: start, $lte: new Date(end.getTime() + DAY_MS - 1) }
+    });
+    const byDate = new Map(existingDays.map(d => [d.date.toISOString().split('T')[0], d]));
+
+    let updated = 0;
+    let created = 0;
+    const skipped: string[] = [];
+
+    for (let t = start.getTime(); t <= end.getTime(); t += DAY_MS) {
+      const current = new Date(t);
+      const iso = current.toISOString().split('T')[0];
+      const weekday = current.getUTCDay(); // 0 = domingo, 6 = sábado
+      const existing = byDate.get(iso);
+
+      if (existing) {
+        if (existing.dayType === 'holiday' || existing.dayType === 'recess') {
+          skipped.push(iso);
+          continue;
+        }
+        existing.specialSchedule = specialParsed.value;
+        await existing.save();
+        updated++;
+      } else {
+        // Sem cadastro: domingo nunca é letivo; sábado só se cadastrado como letivo
+        if (weekday === 0 || weekday === 6) {
+          skipped.push(iso);
+          continue;
+        }
+        await new SchoolDay({
+          schoolId,
+          date: current,
+          dayType: 'regular',
+          scheduleId: (scheduleId && String(scheduleId).trim() !== '') ? scheduleId : undefined,
+          isCompleted: false,
+          specialSchedule: specialParsed.value
+        }).save();
+        created++;
+      }
+    }
+
+    res.json({
+      message: `Horário especial aplicado a ${updated + created} dia(s): ${updated} já cadastrados e ${created} criados.`
+        + (skipped.length ? ` ${skipped.length} dia(s) pulados (domingos, sábados não letivos, feriados ou recessos).` : ''),
+      updated,
+      created,
+      skipped
+    });
+  } catch (error: any) {
+    console.error('Erro ao aplicar horário especial em vários dias:', error);
+    res.status(500).json({ message: 'Erro ao aplicar horário especial em vários dias', error: error.message });
+  }
+});
+
 // PUT /api/schooldays/:id - Atualizar um dia letivo (apenas da escola logada)
 router.put('/:id', auth, async (req: AuthRequest, res: Response) => {
   try {
