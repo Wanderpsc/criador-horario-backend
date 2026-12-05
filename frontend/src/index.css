@@ -36,6 +36,33 @@
   .card {
     @apply bg-white rounded-lg shadow-md p-6;
   }
+
+  /* Botão 3D (acesso rápido): relevo com "espessura", bisel de luz no topo
+     e efeito de afundar ao pressionar. Cor da espessura via --btn3d-shadow. */
+  .btn-3d {
+    --btn3d-shadow: #155e75;
+    transition: transform 0.12s ease, box-shadow 0.12s ease, filter 0.12s ease;
+    box-shadow:
+      0 6px 0 0 var(--btn3d-shadow),
+      0 14px 20px -8px rgba(8, 51, 68, 0.45),
+      inset 0 1px 0 rgba(255, 255, 255, 0.45);
+  }
+  .btn-3d:hover {
+    transform: translateY(-2px);
+    filter: brightness(1.08);
+    box-shadow:
+      0 8px 0 0 var(--btn3d-shadow),
+      0 18px 26px -8px rgba(8, 51, 68, 0.5),
+      inset 0 1px 0 rgba(255, 255, 255, 0.5);
+  }
+  .btn-3d:active {
+    transform: translateY(5px);
+    filter: brightness(0.96);
+    box-shadow:
+      0 1px 0 0 var(--btn3d-shadow),
+      0 4px 8px -4px rgba(8, 51, 68, 0.5),
+      inset 0 2px 4px rgba(0, 0, 0, 0.25);
+  }
 }
 
 /* Animação para aulas em andamento */

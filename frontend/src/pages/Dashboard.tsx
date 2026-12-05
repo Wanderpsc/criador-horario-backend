@@ -99,9 +99,9 @@ export default function Dashboard() {
   ];
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-indigo-50 via-purple-50 to-pink-50 p-4 md:p-8">
+    <div className="min-h-screen bg-gradient-to-br from-slate-50 via-cyan-50 to-teal-50 p-4 md:p-8">
       {/* Hero Header Ultra Moderno */}
-      <div className="relative overflow-hidden bg-gradient-to-br from-indigo-600 via-purple-600 to-pink-600 rounded-3xl shadow-2xl p-6 md:p-10 mb-8 text-white">
+      <div className="relative overflow-hidden bg-gradient-to-br from-slate-900 via-cyan-800 to-teal-700 rounded-3xl shadow-2xl p-6 md:p-10 mb-8 text-white">
         {/* Formas geométricas decorativas */}
         <div className="absolute top-0 right-0 w-96 h-96 bg-gradient-to-br from-yellow-400/20 to-pink-400/20 rounded-full blur-3xl -mr-48 -mt-48 animate-pulse"></div>
         <div className="absolute bottom-0 left-0 w-80 h-80 bg-gradient-to-tr from-blue-400/20 to-purple-400/20 rounded-full blur-3xl -ml-40 -mb-40 animate-pulse delay-75"></div>
@@ -144,100 +144,42 @@ export default function Dashboard() {
         </div>
       </div>
 
-      {/* Acesso Rápido — barra horizontal com rolagem */}
+      {/* Acesso Rápido — barra horizontal com rolagem (botões 3D) */}
       <div className="mb-8">
-        <p className="text-xs font-black text-gray-400 uppercase tracking-widest mb-3 text-center">Acesso Rápido</p>
-        <div className="overflow-x-auto pb-2" style={{ scrollbarWidth: 'thin', scrollbarColor: '#a855f7 #f3e8ff' }}>
-          <div className="flex gap-3 justify-center min-w-max mx-auto">
-            <Link
-              to="/employee-attendance"
-              className="flex flex-col items-center justify-center gap-2 bg-white hover:bg-blue-50 text-blue-700 rounded-2xl px-6 py-4 shadow-md border-2 border-blue-100 transition-all min-w-[100px]"
-            >
-              <Clock size={30} />
-              <span className="text-xs font-black whitespace-nowrap">Ponto de Funcionários</span>
-            </Link>
-            <Link
-              to="/medical-certificates"
-              className={`flex flex-col items-center justify-center gap-2 rounded-2xl px-6 py-4 shadow-lg hover:shadow-xl transition-all min-w-[100px] ${
-                canUseCertificates(user)
-                  ? 'bg-gradient-to-br from-teal-600 to-blue-600 text-white'
-                  : 'bg-white text-teal-700 border-2 border-teal-200'
-              }`}
-            >
-              <span className="text-3xl">🩺</span>
-              <span className="text-xs font-black whitespace-nowrap">Controle de Atestados</span>
-              {!canUseCertificates(user) && <span className="text-[10px] font-bold">Solicitar permissão</span>}
-            </Link>
-            <Link
-              to="/display-panel"
-              className="flex flex-col items-center justify-center gap-2 bg-gradient-to-br from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white rounded-2xl px-6 py-4 shadow-lg hover:shadow-xl transition-all duration-300 hover:-translate-y-1 min-w-[100px]"
-            >
-              <span className="text-3xl">📺</span>
-              <span className="text-xs font-black whitespace-nowrap">Painel TV</span>
-            </Link>
-            <Link
-              to="/display-panel-config"
-              className="flex flex-col items-center justify-center gap-2 bg-white hover:bg-purple-50 text-purple-700 rounded-2xl px-6 py-4 shadow-md hover:shadow-xl border-2 border-purple-200 hover:border-purple-500 transition-all duration-300 hover:-translate-y-1 min-w-[100px]"
-            >
-              <span className="text-3xl">⚙️</span>
-              <span className="text-xs font-black whitespace-nowrap">Config. Painel</span>
-            </Link>
-            <Link
-              to="/teachers"
-              className="flex flex-col items-center justify-center gap-2 bg-white hover:bg-purple-50 text-purple-700 rounded-2xl px-6 py-4 shadow-md hover:shadow-xl border-2 border-purple-100 hover:border-purple-400 transition-all duration-300 hover:-translate-y-1 min-w-[100px]"
-            >
-              <span className="text-3xl">👨‍🏫</span>
-              <span className="text-xs font-black whitespace-nowrap">Professores</span>
-            </Link>
-            <Link
-              to="/grades"
-              className="flex flex-col items-center justify-center gap-2 bg-white hover:bg-orange-50 text-orange-700 rounded-2xl px-6 py-4 shadow-md hover:shadow-xl border-2 border-orange-100 hover:border-orange-400 transition-all duration-300 hover:-translate-y-1 min-w-[100px]"
-            >
-              <span className="text-3xl">🎓</span>
-              <span className="text-xs font-black whitespace-nowrap">Séries</span>
-            </Link>
-            <Link
-              to="/classes"
-              className="flex flex-col items-center justify-center gap-2 bg-white hover:bg-red-50 text-red-700 rounded-2xl px-6 py-4 shadow-md hover:shadow-xl border-2 border-red-100 hover:border-red-400 transition-all duration-300 hover:-translate-y-1 min-w-[100px]"
-            >
-              <span className="text-3xl">🏫</span>
-              <span className="text-xs font-black whitespace-nowrap">Turmas</span>
-            </Link>
-            <Link
-              to="/subjects"
-              className="flex flex-col items-center justify-center gap-2 bg-white hover:bg-green-50 text-green-700 rounded-2xl px-6 py-4 shadow-md hover:shadow-xl border-2 border-green-100 hover:border-green-400 transition-all duration-300 hover:-translate-y-1 min-w-[100px]"
-            >
-              <span className="text-3xl">📚</span>
-              <span className="text-xs font-black whitespace-nowrap">Componentes</span>
-            </Link>
-            <Link
-              to="/class-subjects"
-              className="flex flex-col items-center justify-center gap-2 bg-white hover:bg-pink-50 text-pink-700 rounded-2xl px-6 py-4 shadow-md hover:shadow-xl border-2 border-pink-100 hover:border-pink-400 transition-all duration-300 hover:-translate-y-1 min-w-[100px]"
-            >
-              <span className="text-3xl">📋</span>
-              <span className="text-xs font-black whitespace-nowrap">Turmas & Comp.</span>
-            </Link>
-            <Link
-              to="/teacher-subjects"
-              className="flex flex-col items-center justify-center gap-2 bg-white hover:bg-teal-50 text-teal-700 rounded-2xl px-6 py-4 shadow-md hover:shadow-xl border-2 border-teal-100 hover:border-teal-400 transition-all duration-300 hover:-translate-y-1 min-w-[100px]"
-            >
-              <span className="text-3xl">👥</span>
-              <span className="text-xs font-black whitespace-nowrap">Lotação</span>
-            </Link>
-            <Link
-              to="/schedules"
-              className="flex flex-col items-center justify-center gap-2 bg-white hover:bg-indigo-50 text-indigo-700 rounded-2xl px-6 py-4 shadow-md hover:shadow-xl border-2 border-indigo-100 hover:border-indigo-400 transition-all duration-300 hover:-translate-y-1 min-w-[100px]"
-            >
-              <span className="text-3xl">⏰</span>
-              <span className="text-xs font-black whitespace-nowrap">Horários</span>
-            </Link>
-            <Link
-              to="/timetable-generator"
-              className="flex flex-col items-center justify-center gap-2 bg-gradient-to-br from-yellow-500 to-orange-500 hover:from-yellow-400 hover:to-orange-400 text-white rounded-2xl px-6 py-4 shadow-lg hover:shadow-xl transition-all duration-300 hover:-translate-y-1 min-w-[100px]"
-            >
-              <span className="text-3xl">🚀</span>
-              <span className="text-xs font-black whitespace-nowrap">Gerador</span>
-            </Link>
+        <p className="text-xs font-black text-slate-400 uppercase tracking-widest mb-3 text-center">Acesso Rápido</p>
+        <div className="overflow-x-auto pb-3" style={{ scrollbarWidth: 'thin', scrollbarColor: '#0891b2 #e0f2fe' }}>
+          <div className="flex gap-4 justify-center min-w-max mx-auto px-2 pt-1 pb-2">
+            {[
+              { to: '/employee-attendance', icon: '🕐', label: 'Ponto de Funcionários' },
+              { to: '/medical-certificates', icon: '🩺', label: 'Controle de Atestados' },
+              { to: '/display-panel', icon: '📺', label: 'Painel TV' },
+              { to: '/display-panel-config', icon: '⚙️', label: 'Config. Painel' },
+              { to: '/teachers', icon: '👨‍🏫', label: 'Professores' },
+              { to: '/grades', icon: '🎓', label: 'Séries' },
+              { to: '/classes', icon: '🏫', label: 'Turmas' },
+              { to: '/subjects', icon: '📚', label: 'Componentes' },
+              { to: '/class-subjects', icon: '📋', label: 'Turmas & Comp.' },
+              { to: '/teacher-subjects', icon: '👥', label: 'Lotação' },
+              { to: '/schedules', icon: '⏰', label: 'Horários' },
+              { to: '/timetable-generator', icon: '🚀', label: 'Gerador', accent: true },
+            ].map(item => (
+              <Link
+                key={item.to}
+                to={item.to}
+                className={`btn-3d flex flex-col items-center justify-center gap-2 rounded-2xl px-6 py-4 min-w-[104px] text-white border-t border-white/40 ${
+                  item.accent
+                    ? 'bg-gradient-to-b from-amber-400 to-orange-500'
+                    : 'bg-gradient-to-b from-cyan-500 to-cyan-700'
+                }`}
+                style={{ ['--btn3d-shadow' as any]: item.accent ? '#9a3412' : '#155e75' }}
+              >
+                <span className="text-3xl drop-shadow">{item.icon}</span>
+                <span className="text-xs font-black whitespace-nowrap drop-shadow">{item.label}</span>
+                {item.to === '/medical-certificates' && !canUseCertificates(user) && (
+                  <span className="text-[10px] font-bold">Solicitar permissão</span>
+                )}
+              </Link>
+            ))}
           </div>
         </div>
       </div>
@@ -246,7 +188,7 @@ export default function Dashboard() {
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4 md:gap-6 mb-8">
         {loading ? (
           <div className="col-span-5 text-center py-12">
-            <div className="animate-spin rounded-full h-16 w-16 border-t-4 border-b-4 border-purple-600 mx-auto mb-4"></div>
+            <div className="animate-spin rounded-full h-16 w-16 border-t-4 border-b-4 border-cyan-600 mx-auto mb-4"></div>
             <p className="text-gray-600 font-medium">Carregando estatísticas...</p>
           </div>
         ) : (

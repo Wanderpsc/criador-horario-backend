@@ -503,7 +503,7 @@ export default function Layout() {
   return (
     <div className="min-h-screen bg-gray-50 flex flex-col">
       {/* Header Profissional */}
-      <header className="bg-gradient-to-r from-primary-600 via-primary-700 to-blue-900 shadow-lg border-b-4 border-blue-500 no-print">
+      <header className="bg-gradient-to-r from-primary-700 via-primary-800 to-slate-900 shadow-lg border-b-4 border-cyan-400 no-print">
         <div className="px-4 lg:px-8 py-3 flex items-center justify-between">
           <div className="flex items-center gap-3 lg:gap-6">
             {/* Hamburger */}
@@ -517,7 +517,7 @@ export default function Layout() {
             {/* Logo e Título Sofisticado */}
             <div className="flex items-center gap-3">
               <div className="relative">
-                <div className="w-10 h-10 bg-gradient-to-br from-white to-blue-100 rounded-lg flex items-center justify-center shadow-lg transform hover:rotate-6 transition-transform">
+                <div className="w-10 h-10 bg-gradient-to-br from-white to-cyan-100 rounded-lg flex items-center justify-center shadow-lg transform hover:rotate-6 transition-transform">
                   <GraduationCap className="text-primary-600" size={24} />
                 </div>
                 <div className="absolute -top-1 -right-1 w-3 h-3 bg-green-400 rounded-full border-2 border-primary-700 animate-pulse"></div>
@@ -678,7 +678,7 @@ export default function Layout() {
         {/* Painel */}
         <aside className={`absolute left-0 top-0 h-full w-72 bg-white shadow-2xl flex flex-col transition-transform duration-300 ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'}`}>
           {/* Cabeçalho do sidebar */}
-          <div className="flex items-center justify-between px-4 py-4 bg-gradient-to-r from-primary-700 to-blue-900 text-white flex-shrink-0">
+          <div className="flex items-center justify-between px-4 py-4 bg-gradient-to-r from-primary-800 to-slate-900 text-white flex-shrink-0">
             <div className="flex items-center gap-2">
               <GraduationCap size={20} />
               <div>
