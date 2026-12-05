@@ -61,6 +61,7 @@ interface EmployeePunchState {
   shiftNumber: 1 | 2 | 3 | null;
   complete: boolean;
   allowedNow: boolean;
+  outsideWindow?: boolean;
   availableAt?: string;
   isExtraDay: boolean;
   message: string;
@@ -658,6 +659,9 @@ export default function PontoPublico() {
                     outsideWarning = `Você está registrando a ENTRADA com ${nowMin - sched} min de atraso `
                       + `(previsto: ${nextShift?.schedEntry}, tolerância de ${tolerance} min). `
                       + 'O atraso será descontado da somatória de horas do dia.';
+                  } else if (sched != null && nowMin < sched - tolerance) {
+                    outsideWarning = `Você está registrando a ENTRADA ${sched - nowMin} min antes do horário previsto `
+                      + `(${nextShift?.schedEntry}). O registro será aceito com ressalva para avaliação da administração.`;
                   }
                 } else {
                   const sched = hhmmToMin(nextShift?.schedExit);

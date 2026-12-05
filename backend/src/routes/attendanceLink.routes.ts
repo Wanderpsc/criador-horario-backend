@@ -164,6 +164,7 @@ function minutesBetween(entry?: string, exit?: string): number {
       shiftNumber: 1 | 2 | 3 | null;
       complete: boolean;
       allowedNow: boolean;
+      outsideWindow?: boolean;
       availableAt?: string;
       isExtraDay: boolean;
       message: string;
@@ -215,20 +216,23 @@ function minutesBetween(entry?: string, exit?: string): number {
       }
 
       const tolerance = workSchedule.toleranceMinutes ?? 10;
-      const allowedNow = nextAction === 'exit'
-        || !availableAt
-        || clockMinutes(currentTime) >= clockMinutes(availableAt) - tolerance;
+      // Entrada antecipada (antes do previsto além da tolerância) não bloqueia mais
+      // o registro: é aceita com ressalva, senão o dia trava sem botão de saída.
+      const outsideWindow = nextAction === 'entry'
+        && Boolean(availableAt)
+        && clockMinutes(currentTime) < clockMinutes(availableAt!) - tolerance;
 
       return {
         nextAction,
         shiftNumber,
         complete: false,
-        allowedNow,
+        allowedNow: true,
+        outsideWindow,
         availableAt,
         isExtraDay,
-        message: allowedNow
-          ? `${nextAction === 'entry' ? 'Entrada' : 'Saída'} do ${shiftNumber}º turno disponível.`
-          : `A ${shiftNumber}ª entrada será liberada às ${availableAt}.`,
+        message: outsideWindow
+          ? `${shiftNumber}ª entrada antes do horário previsto (${availableAt}) — o registro será aceito com ressalva.`
+          : `${nextAction === 'entry' ? 'Entrada' : 'Saída'} do ${shiftNumber}º turno disponível.`,
       };
     }
 
@@ -383,10 +387,6 @@ function minutesBetween(entry?: string, exit?: string): number {
           },
         };
       }
-      if (!punchState.allowedNow) {
-        return { status: 403, body: { message: punchState.message, punchState } };
-      }
-
       if (!attendance) {
         if (action === 'exit') {
           return { status: 400, body: { message: 'Nenhuma entrada registrada. Registre a entrada primeiro.' } };
@@ -459,6 +459,17 @@ function minutesBetween(entry?: string, exit?: string): number {
         locationDistanceMeters: locationCheck.distanceMeters,
       });
 
+      // Entrada fora da janela (antecipada além da tolerância): aceita com ressalva
+      // registrada nas observações do dia, para a administração avaliar.
+      let registeredWithCaveat = false;
+      if (action === 'entry' && punchState.outsideWindow && punchState.availableAt) {
+        const earlyBy = clockMinutes(punchState.availableAt) - clockMinutes(now);
+        const caveat = `Ressalva: entrada do ${shiftNumber}º turno registrada às ${now}, `
+          + `${earlyBy} min antes do horário previsto (${punchState.availableAt}).`;
+        record.observations = record.observations ? `${record.observations}\n${caveat}` : caveat;
+        registeredWithCaveat = true;
+      }
+
       const complete = Boolean(
         record.exitTime
         && (effectiveShiftType === 'single' || record.exitTime2)
@@ -517,7 +528,9 @@ function minutesBetween(entry?: string, exit?: string): number {
       return {
         status: created ? 201 : 200,
         body: {
-          message: `${action === 'entry' ? 'Entrada' : 'Saída'} do ${shiftNumber}º turno registrada com sucesso.`,
+          message: registeredWithCaveat
+            ? `Entrada do ${shiftNumber}º turno registrada com ressalva (antes do horário previsto). A saída já está liberada.`
+            : `${action === 'entry' ? 'Entrada' : 'Saída'} do ${shiftNumber}º turno registrada com sucesso.`,
           attendance,
           action,
           shift: shiftNumber,
