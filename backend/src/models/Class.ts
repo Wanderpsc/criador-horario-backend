@@ -6,7 +6,7 @@
 import mongoose, { Schema, Document } from 'mongoose';
 
 export interface IClass extends Document {
-  userId: mongoose.Types.ObjectId;
+  userId: string;
   gradeId: mongoose.Types.ObjectId;
   name: string;
   shift: 'morning' | 'afternoon' | 'evening' | 'full';
@@ -20,8 +20,8 @@ export interface IClass extends Document {
 
 const ClassSchema = new Schema<IClass>({
   userId: {
-    type: Schema.Types.ObjectId,
-    ref: 'User',
+    // String: aceita o schoolId real ou a chave composta por ano letivo
+    type: String,
     required: true
   },
   gradeId: {

@@ -583,7 +583,7 @@ router.get('/:id', auth, async (req: AuthRequest, res: Response) => {
     }
 
     // Verificar se o usuário tem permissão
-    if (payment.schoolId.toString() !== (req.user?.schoolId || req.user?.id) && !isPlatformAdmin(req.user)) {
+    if (payment.schoolId.toString() !== (req.user?.realSchoolId || req.user?.schoolId || req.user?.id) && !isPlatformAdmin(req.user)) {
       return res.status(403).json({ message: 'Acesso negado' });
     }
 
@@ -629,7 +629,7 @@ router.get('/school/:schoolId', auth, async (req: AuthRequest, res: Response) =>
     const { schoolId } = req.params;
 
     // Verificar permissão
-    if (schoolId !== (req.user?.schoolId || req.user?.id) && !isPlatformAdmin(req.user)) {
+    if (schoolId !== (req.user?.realSchoolId || req.user?.schoolId || req.user?.id) && !isPlatformAdmin(req.user)) {
       return res.status(403).json({ message: 'Acesso negado' });
     }
 

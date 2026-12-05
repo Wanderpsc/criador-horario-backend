@@ -121,7 +121,7 @@ router.post('/seed-admin', auth, async (req: AuthRequest, res: Response) => {
 
     let schoolId: string | undefined;
     if (req.user!.role === 'school') {
-      schoolId = req.user!.schoolId || req.user!.id;
+      schoolId = req.user!.realSchoolId || req.user!.schoolId || req.user!.id;
     } else if (isPlatformAdmin(req.user)) {
       schoolId = String(req.body.schoolId || '');
       const school = await User.findOne({ _id: schoolId, role: 'school' }).select('_id').lean();
@@ -180,7 +180,7 @@ router.post('/seed-admin', auth, async (req: AuthRequest, res: Response) => {
 // Listar todos os usuários da escola (apenas admin)
 router.get('/', auth, async (req: AuthRequest, res: Response) => {
   try {
-    const schoolId = req.user!.schoolId;
+    const schoolId = req.user!.realSchoolId || req.user!.schoolId;
 
     const users = await SchoolUser.find({ schoolId })
       .select('-password')
@@ -197,7 +197,7 @@ router.get('/', auth, async (req: AuthRequest, res: Response) => {
 router.post('/', auth, async (req: AuthRequest, res: Response) => {
   try {
     const { name, email, password, role, permissions } = req.body;
-    const schoolId = req.user!.schoolId;
+    const schoolId = req.user!.realSchoolId || req.user!.schoolId;
     const creatorId = req.user!.userId;
     const creatorRole = req.user!.role;
 
@@ -285,7 +285,7 @@ router.put('/:id', auth, async (req: AuthRequest, res: Response) => {
   try {
     const { id } = req.params;
     const { name, email, role, permissions, isActive, password } = req.body;
-    const schoolId = req.user!.schoolId;
+    const schoolId = req.user!.realSchoolId || req.user!.schoolId;
     const updaterId = req.user!.userId;
     const updaterRole = req.user!.role;
 
@@ -378,7 +378,7 @@ router.put('/:id', auth, async (req: AuthRequest, res: Response) => {
 router.delete('/:id', auth, async (req: AuthRequest, res: Response) => {
   try {
     const { id } = req.params;
-    const schoolId = req.user!.schoolId;
+    const schoolId = req.user!.realSchoolId || req.user!.schoolId;
     const deleterId = req.user!.userId;
     const deleterRole = req.user!.role;
 
@@ -445,7 +445,7 @@ router.post('/:id/reset-password', auth, async (req: AuthRequest, res: Response)
   try {
     const { id } = req.params;
     const { newPassword } = req.body;
-    const schoolId = req.user!.schoolId;
+    const schoolId = req.user!.realSchoolId || req.user!.schoolId;
     const adminId = req.user!.userId;
     const adminRole = req.user!.role;
 

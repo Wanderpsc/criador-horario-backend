@@ -503,12 +503,12 @@ router.get('/', auth, async (req: AuthRequest, res) => {
     console.log('📊 GET /generated-timetables - req.user.id:', req.user!.id);
     const schoolId = req.user?.schoolId || req.user?.id;
     
-    // Buscar apenas horários do usuário/escola autenticada
+    // Buscar apenas horários do usuário/escola autenticada (no ano letivo ativo)
     const timetables = await GeneratedTimetable.find({
       $or: [
         { school: schoolId },
-        { userId: req.user!.id },
-        { userId: req.user!.id.toString() }
+        { userId: schoolId },
+        { userId: String(schoolId) }
       ]
     }).sort({ createdAt: -1 });
     

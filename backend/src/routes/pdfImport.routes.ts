@@ -307,7 +307,7 @@ router.post('/parse-pdf', auth, upload.single('pdf'), async (req: any, res: any)
     // Verifica se é Excel ou PDF
     if (req.file.mimetype.includes('spreadsheet') || req.file.mimetype.includes('excel')) {
       // Processar Excel
-      const result = await processExcelFile(req.file.buffer, req.user.id);
+      const result = await processExcelFile(req.file.buffer, req.user.schoolId || req.user.id);
       associations = result.associations;
       debugLogs = result.debugLogs;
     } else {
@@ -332,9 +332,9 @@ router.post('/parse-pdf', auth, upload.single('pdf'), async (req: any, res: any)
       
       // Buscar dados do banco
       const [teachers, subjects, classes] = await Promise.all([
-        Teacher.find({ userId: req.user.id, isActive: true }),
-        Subject.find({ userId: req.user.id }),
-        Class.find({ userId: req.user.id, isActive: true }).populate('gradeId')
+        Teacher.find({ userId: req.user.schoolId || req.user.id, isActive: true }),
+        Subject.find({ userId: req.user.schoolId || req.user.id }),
+        Class.find({ userId: req.user.schoolId || req.user.id, isActive: true }).populate('gradeId')
       ]);
       
       console.log(`📊 Dados disponíveis: ${teachers.length} professores, ${subjects.length} disciplinas, ${classes.length} turmas`);
@@ -457,9 +457,9 @@ router.post('/parse-pdf', auth, upload.single('pdf'), async (req: any, res: any)
 router.get('/debug-data', auth, async (req: any, res: any) => {
   try {
     const [teachers, subjects, classes] = await Promise.all([
-      Teacher.find({ userId: req.user.id, isActive: true }),
-      Subject.find({ userId: req.user.id }),
-      Class.find({ userId: req.user.id, isActive: true }).populate('gradeId')
+      Teacher.find({ userId: req.user.schoolId || req.user.id, isActive: true }),
+      Subject.find({ userId: req.user.schoolId || req.user.id }),
+      Class.find({ userId: req.user.schoolId || req.user.id, isActive: true }).populate('gradeId')
     ]);
     
     res.json({

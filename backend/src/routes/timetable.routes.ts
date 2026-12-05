@@ -28,7 +28,7 @@ router.post('/', auth,
 
       const timetable = new Timetable({
         ...req.body,
-        userId: req.user!.id,
+        userId: req.user!.schoolId || req.user!.id,
         grid: []
       });
 
@@ -46,7 +46,7 @@ router.post('/:id/generate', auth, async (req: AuthRequest, res) => {
     const strictSubjectAllocation = req.body?.strictSubjectAllocation !== false;
     const requireAllTeachersAllocated = req.body?.requireAllTeachersAllocated !== false;
 
-    const timetable = await Timetable.findOne({ _id: req.params.id, userId: req.user!.id });
+    const timetable = await Timetable.findOne({ _id: req.params.id, userId: req.user!.schoolId || req.user!.id });
     if (!timetable) {
       return res.status(404).json({ message: 'Grade de horário não encontrada' });
     }
@@ -104,7 +104,7 @@ router.post('/:id/generate', auth, async (req: AuthRequest, res) => {
 
     // Chamar o novo serviço de geração
     const result = await generateTimetable({
-      userId: req.user!.id,
+      userId: req.user!.schoolId || req.user!.id,
       scheduleId: timetable.scheduleId.toString(),
       name: timetable.name,
       year: timetable.year,
@@ -143,7 +143,7 @@ router.post('/:id/generate', auth, async (req: AuthRequest, res) => {
 router.get('/', auth, async (req: AuthRequest, res) => {
   try {
     console.log('📅 GET /timetables - req.user.id:', req.user!.id);
-    const timetables = await Timetable.find({ userId: req.user!.id })
+    const timetables = await Timetable.find({ userId: req.user!.schoolId || req.user!.id })
       .populate('scheduleId');
     res.json(timetables);
   } catch (error: any) {
@@ -154,7 +154,7 @@ router.get('/', auth, async (req: AuthRequest, res) => {
 // Obter grade de horário por ID
 router.get('/:id', auth, async (req: AuthRequest, res) => {
   try {
-    const timetable = await Timetable.findOne({ _id: req.params.id, userId: req.user!.id })
+    const timetable = await Timetable.findOne({ _id: req.params.id, userId: req.user!.schoolId || req.user!.id })
       .populate('scheduleId')
       .populate('grid.teacherId')
       .populate('grid.subjectId');
@@ -171,7 +171,7 @@ router.get('/:id', auth, async (req: AuthRequest, res) => {
 router.put('/:id', auth, async (req: AuthRequest, res) => {
   try {
     const timetable = await Timetable.findOneAndUpdate(
-      { _id: req.params.id, userId: req.user!.id },
+      { _id: req.params.id, userId: req.user!.schoolId || req.user!.id },
       stripTenantKeys(req.body),
       { new: true, runValidators: true }
     );
@@ -187,7 +187,7 @@ router.put('/:id', auth, async (req: AuthRequest, res) => {
 // Deletar grade de horário
 router.delete('/:id', auth, async (req: AuthRequest, res) => {
   try {
-    const timetable = await Timetable.findOneAndDelete({ _id: req.params.id, userId: req.user!.id });
+    const timetable = await Timetable.findOneAndDelete({ _id: req.params.id, userId: req.user!.schoolId || req.user!.id });
     if (!timetable) {
       return res.status(404).json({ message: 'Grade de horário não encontrada' });
     }

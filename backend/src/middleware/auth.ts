@@ -3,6 +3,7 @@ import jwt from 'jsonwebtoken';
 import User from '../models/User';
 import SchoolUser from '../models/SchoolUser';
 import { getJwtSecret } from '../config/jwt';
+import { getActiveSchoolYear, yearTenantKey, BASE_SCHOOL_YEAR } from '../utils/schoolYearTenant';
 
 export interface AuthRequest extends Request {
   user?: {
@@ -18,7 +19,16 @@ export interface AuthRequest extends Request {
      * admin da plataforma — usar isPlatformAdmin().
      */
     accountType: 'platform' | 'school' | 'school-user';
+    /**
+     * Chave de posse dos DADOS do ano letivo ativo. No ano-base (2026) é o
+     * schoolId real; em anos novos é `<schoolId>__Y<ano>` — assim as rotas que
+     * filtram por schoolId enxergam somente o ano ativo.
+     */
     schoolId?: string;
+    /** schoolId REAL da escola (licença, cobrança, usuários, perfil). */
+    realSchoolId?: string;
+    /** Ano letivo ativo da escola. */
+    schoolYear?: number;
     permissions?: any;
     name?: string;
     email?: string;
@@ -96,6 +106,18 @@ export const auth = async (req: AuthRequest, res: Response, next: NextFunction) 
         name: user.name,
         email: user.email
       };
+    }
+
+    // Ano letivo: injeta a chave de posse do ano ativo em schoolId e preserva
+    // o schoolId real em realSchoolId (ver utils/schoolYearTenant.ts)
+    if (req.user?.schoolId) {
+      const realSchoolId = req.user.schoolId;
+      const schoolYear = await getActiveSchoolYear(realSchoolId);
+      req.user.realSchoolId = realSchoolId;
+      req.user.schoolYear = schoolYear;
+      if (schoolYear !== BASE_SCHOOL_YEAR) {
+        req.user.schoolId = yearTenantKey(realSchoolId, schoolYear);
+      }
     }
 
     next();

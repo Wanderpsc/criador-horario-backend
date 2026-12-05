@@ -18,7 +18,7 @@ const router = express.Router();
  */
 router.get('/', requireAuth, async (req: any, res: any) => {
   try {
-    const userId = isPlatformAdmin(req.user) ? undefined : (req.user.schoolId || req.user.id);
+    const userId = isPlatformAdmin(req.user) ? undefined : (req.user.realSchoolId || req.user.schoolId || req.user.id);
     const status = req.query.status as string | undefined;
     const limit = req.query.limit ? parseInt(req.query.limit as string) : 50;
 
@@ -83,7 +83,7 @@ router.get('/statistics', requireAuth, async (req: any, res: any) => {
  */
 router.get('/full-download', requireAuth, async (req: any, res: any) => {
   try {
-    let targetId = req.user.schoolId || req.user.id;
+    let targetId = req.user.realSchoolId || req.user.schoolId || req.user.id;
     if (isPlatformAdmin(req.user) && req.query.clientId) {
       targetId = String(req.query.clientId);
     }
@@ -189,7 +189,7 @@ router.get('/:id', requireAuth, async (req: any, res: any) => {
     }
 
     // Verificar permissão
-    if (!isPlatformAdmin(req.user) && backup.userId._id.toString() !== (req.user.schoolId || req.user.id)) {
+    if (!isPlatformAdmin(req.user) && backup.userId._id.toString() !== (req.user.realSchoolId || req.user.schoolId || req.user.id)) {
       return res.status(403).json({
         success: false,
         message: 'Acesso negado',
@@ -246,7 +246,7 @@ router.post('/restore/:id', requireAuth, async (req: any, res: any) => {
  */
 router.post('/manual', requireAuth, async (req: any, res: any) => {
   try {
-    let targetUserId = req.user.schoolId || req.user.id;
+    let targetUserId = req.user.realSchoolId || req.user.schoolId || req.user.id;
 
     // Se admin forneceu clientId, criar backup do cliente
     if (isPlatformAdmin(req.user) && req.body.clientId) {

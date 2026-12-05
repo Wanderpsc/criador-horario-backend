@@ -1,10 +1,41 @@
 import mongoose from 'mongoose';
 
+/**
+ * Migração automática (idempotente): converte chaves de posse gravadas como
+ * ObjectId para string, para suportar a chave composta por ano letivo
+ * (`<schoolId>__Y<ano>` — ver utils/schoolYearTenant.ts). Usa a coleção
+ * diretamente para não passar pelo cast do schema (que agora é String).
+ */
+async function migrateTenantKeysToString() {
+  const db = mongoose.connection.db;
+  if (!db) return;
+  const targets: Array<{ collection: string; field: string }> = [
+    { collection: 'classes', field: 'userId' },
+    { collection: 'grades', field: 'userId' },
+    { collection: 'timetables', field: 'userId' },
+    { collection: 'emergencyschedules', field: 'school' },
+  ];
+  for (const { collection, field } of targets) {
+    try {
+      const result = await db.collection(collection).updateMany(
+        { [field]: { $type: 'objectId' } },
+        [{ $set: { [field]: { $toString: `$${field}` } } }]
+      );
+      if (result.modifiedCount > 0) {
+        console.log(`🔁 Migração ano letivo: ${collection}.${field} → string (${result.modifiedCount} docs)`);
+      }
+    } catch (err: any) {
+      console.error(`⚠️ Falha na migração ${collection}.${field}:`, err.message);
+    }
+  }
+}
+
 const connectDB = async () => {
   try {
     const mongoURI = process.env.MONGODB_URI || 'mongodb://localhost:27017/school-timetable';
     const conn = await mongoose.connect(mongoURI);
     console.log(`✅ MongoDB conectado: ${conn.connection.host}`);
+    await migrateTenantKeysToString();
   } catch (error) {
     console.error('❌ Erro ao conectar ao MongoDB:', error);
     console.log('\n📌 INSTRUÇÕES PARA CONFIGURAR MONGODB:\n');

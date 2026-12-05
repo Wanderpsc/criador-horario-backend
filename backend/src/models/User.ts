@@ -85,7 +85,11 @@ export interface IUser extends Document {
   // Observações administrativas
   adminNotes?: string;
   registrationStatus: 'pending' | 'approved' | 'rejected' | 'suspended';
-  
+
+  // Anos letivos (dados escopados por ano — ver utils/schoolYearTenant.ts)
+  activeSchoolYear?: number;
+  schoolYears?: number[];
+
   comparePassword(candidatePassword: string): Promise<boolean>;
   createdAt: Date;
   updatedAt: Date;
@@ -176,6 +180,10 @@ const userSchema = new Schema<IUser>(
     // Administração
     adminNotes: { type: String },
     registrationStatus: { type: String, enum: ['pending', 'approved', 'rejected', 'suspended'], default: 'pending' },
+
+    // Anos letivos (ver utils/schoolYearTenant.ts)
+    activeSchoolYear: { type: Number },
+    schoolYears: [{ type: Number }],
   },
   {
     timestamps: true,

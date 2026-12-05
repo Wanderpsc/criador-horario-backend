@@ -55,7 +55,7 @@ router.post('/pricing/calculate', async (req: any, res) => {
  */
 router.get('/credits/balance', auth, async (req: any, res) => {
   try {
-    const userId = req.user.schoolId || req.user.id;
+    const userId = req.user.realSchoolId || req.user.schoolId || req.user.id;
     const user = await User.findById(userId);
 
     if (!user) {
@@ -78,7 +78,7 @@ router.get('/credits/balance', auth, async (req: any, res) => {
  */
 router.get('/credits/transactions', auth, async (req: any, res) => {
   try {
-    const userId = req.user.schoolId || req.user.id;
+    const userId = req.user.realSchoolId || req.user.schoolId || req.user.id;
     const { page = 1, limit = 20 } = req.query;
 
     const transactions = await CreditTransaction.find({ userId })

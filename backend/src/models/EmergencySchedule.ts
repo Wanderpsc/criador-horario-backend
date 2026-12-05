@@ -49,7 +49,7 @@ export interface IMakeupClass {
 }
 
 export interface IEmergencySchedule extends mongoose.Document {
-  school: mongoose.Types.ObjectId; // Escola que criou o horário
+  school: string; // Escola que criou o horário (schoolId real ou chave composta por ano letivo)
   name?: string; // Nome/título do horário emergencial
   date: string; // Formato: YYYY-MM-DD - dia do horário emergencial
   dayOfWeek: string;
@@ -123,7 +123,7 @@ const makeupClassSchema = new mongoose.Schema({
 }, { _id: false });
 
 const emergencyScheduleSchema = new mongoose.Schema({
-  school: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true }, // Escola
+  school: { type: String, required: true }, // Escola (schoolId real ou chave composta por ano)
   name: { type: String }, // Nome/título do horário emergencial
   date: { type: String, required: true }, // Formato: YYYY-MM-DD - dia do horário emergencial
   dayOfWeek: { type: String, required: true },

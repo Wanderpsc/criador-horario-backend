@@ -74,7 +74,7 @@ router.get('/profile', auth, async (req: any, res: Response) => {
       });
     }
 
-    const schoolId = req.user.schoolId || req.user.id;
+    const schoolId = req.user.realSchoolId || req.user.schoolId || req.user.id;
     console.log('   Buscando escola com ID (schoolId||id):', schoolId);
     const school = await User.findById(schoolId).select('-password');
     console.log('   Escola encontrada:', school ? `✅ ${school.schoolName || school.email}` : '❌ NÃO ENCONTRADA');
@@ -130,7 +130,7 @@ router.put('/profile', auth, async (req: any, res: Response) => {
       });
     }
 
-    const schoolId = req.user.schoolId || req.user.id;
+    const schoolId = req.user.realSchoolId || req.user.schoolId || req.user.id;
     console.log('   Atualizando escola ID (schoolId||id):', schoolId);
     const updateData: any = { schoolName };
     if (workingDays) updateData.workingDays = workingDays;
@@ -227,7 +227,7 @@ router.put('/responsible', auth, async (req: any, res: Response) => {
       });
     }
 
-    const schoolId = req.user.schoolId || req.user.id;
+    const schoolId = req.user.realSchoolId || req.user.schoolId || req.user.id;
     console.log('   Buscando escola com ID (schoolId||id):', schoolId);
     const schoolBefore = await User.findById(schoolId);
     console.log('   Escola antes da atualização:', schoolBefore ? `✅ ${schoolBefore.schoolName || schoolBefore.email}` : '❌ NÃO ENCONTRADA');
@@ -281,7 +281,7 @@ router.get('/print-header', auth, async (req: any, res: Response) => {
       return res.status(401).json({ success: false, message: 'Não autenticado' });
     }
 
-    const school = await User.findById(req.user.schoolId || req.user.id).select('printHeader schoolName');
+    const school = await User.findById(req.user.realSchoolId || req.user.schoolId || req.user.id).select('printHeader schoolName');
     if (!school) {
       return res.status(404).json({ success: false, message: 'Escola não encontrada' });
     }
@@ -316,7 +316,7 @@ router.put('/print-header', auth, async (req: any, res: Response) => {
       return res.status(400).json({ success: false, message: 'Imagem muito grande (máximo 2MB)' });
     }
 
-    const schoolId = req.user.schoolId || req.user.id;
+    const schoolId = req.user.realSchoolId || req.user.schoolId || req.user.id;
     const updatedSchool = await User.findByIdAndUpdate(
       schoolId,
       { printHeader: { emblemBase64, emblemBase64Right, emblemSizeLeft, emblemSizeRight, line1, line2, line3, line4, line5, line6, line7 } },

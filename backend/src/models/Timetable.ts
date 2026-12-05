@@ -1,7 +1,7 @@
 import mongoose, { Document, Schema } from 'mongoose';
 
 export interface ITimetable extends Document {
-  userId: mongoose.Types.ObjectId;
+  userId: string;
   name: string;
   year: number;
   semester: string;
@@ -22,7 +22,8 @@ export interface ITimetable extends Document {
 }
 
 const timetableSchema = new Schema<ITimetable>({
-  userId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+  // String: aceita o schoolId real ou a chave composta por ano letivo
+  userId: { type: String, required: true },
   name: { type: String, required: true },
   year: { type: Number, required: true },
   semester: { type: String, required: true },

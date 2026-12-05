@@ -6,7 +6,7 @@
 import mongoose, { Schema, Document } from 'mongoose';
 
 export interface IGrade extends Document {
-  userId: mongoose.Types.ObjectId;
+  userId: string;
   schoolId?: string;
   name: string;
   level: string;
@@ -18,8 +18,8 @@ export interface IGrade extends Document {
 
 const GradeSchema = new Schema<IGrade>({
   userId: {
-    type: Schema.Types.ObjectId,
-    ref: 'User',
+    // String: aceita o schoolId real ou a chave composta por ano letivo
+    type: String,
     required: true
   },
   schoolId: {

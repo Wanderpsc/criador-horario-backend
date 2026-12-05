@@ -122,7 +122,7 @@ export const auditMiddleware = async (req: AuthRequest, res: Response, next: Nex
         userId: req.user.userId,
         userName: req.user.name || 'Unknown',
         userEmail: req.user.email || 'unknown@email.com',
-        schoolId: req.user.schoolId,
+        schoolId: req.user.realSchoolId || req.user.schoolId,
         action,
         resource,
         resourceId,
